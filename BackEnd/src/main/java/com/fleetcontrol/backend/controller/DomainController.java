@@ -4,6 +4,7 @@ import com.fleetcontrol.backend.dto.request.CreateDistrictRequest;
 import com.fleetcontrol.backend.dto.request.DashboardRequest;
 import com.fleetcontrol.backend.dto.response.*;
 import com.fleetcontrol.backend.service.DomainService;
+import com.fleetcontrol.backend.service.VehicleStatusService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -17,7 +18,11 @@ import java.time.Instant;
 @RequestMapping(path="/api", produces=MediaType.APPLICATION_JSON_VALUE)
 public class DomainController {
     private final DomainService service;
-    public DomainController(DomainService service) { this.service=service; }
+    private final VehicleStatusService vehicleStatusService;
+    public DomainController(DomainService service,VehicleStatusService vehicleStatusService) {
+        this.service=service;
+        this.vehicleStatusService=vehicleStatusService;
+    }
 
     @GetMapping("/me") public Mono<MeResponse> me() { return service.me(); }
 
@@ -26,7 +31,15 @@ public class DomainController {
             @RequestParam(required=false) String cursor,@RequestParam(defaultValue="50") int limit) {
         return service.vehicles(status,district,cursor,limit);
     }
+    @GetMapping("/fleet/summary") public Mono<FleetSummaryResponse> fleetSummary() {
+        return service.fleetSummary();
+    }
     @GetMapping("/vehicles/{id}") public Mono<VehicleResponse> vehicle(@PathVariable UUID id) { return service.vehicle(id); }
+    @PostMapping("/vehicles/{id}/restore-active")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public Mono<Void> restoreVehicleActive(@PathVariable UUID id) {
+        return vehicleStatusService.restoreActive(id);
+    }
     @GetMapping("/vehicles/{id}/history") public Mono<VehicleHistoryResponse> vehicleHistory(
             @PathVariable UUID id,
             @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE_TIME) Instant from,

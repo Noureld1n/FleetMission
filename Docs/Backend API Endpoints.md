@@ -22,7 +22,9 @@ This reference describes the routes currently implemented in `BackEnd`. Unless s
 | --- | --- | --- |
 | `GET /api/me` | Viewer, operator | Returns the current user's identity, role, and tenant. |
 | `GET /api/vehicles` | Viewer, operator | Lists tenant vehicles. Optional filters: `status`, `district` (district UUID), `cursor`; `limit` defaults to 50 and is capped at 100. |
+| `GET /api/fleet/summary` | Viewer, operator | Returns tenant-wide counts for all vehicles and each status. |
 | `GET /api/vehicles/{id}` | Viewer, operator | Returns one tenant vehicle and its latest Redis live state, if available. |
+| `POST /api/vehicles/{id}/restore-active` | Operator | Restores a faulted tenant vehicle to active, updates live map state, and resolves its district-outage alert. |
 | `GET /api/vehicles/{id}/history` | Viewer, operator | Returns the vehicle's aggregated history. Optional ISO-8601 `from` and `to`; defaults to the latest 24 hours and is limited to seven days. |
 | `GET /api/districts` | Viewer, operator | Lists tenant districts and their polygon boundaries. Optional `cursor`; `limit` defaults to 50 and is capped at 100. |
 | `POST /api/districts` | Operator | Creates a tenant district. Body includes `name` and a Polygon `boundary` with `type` and closed coordinate rings. Returns `201 Created`. |
@@ -42,7 +44,7 @@ This reference describes the routes currently implemented in `BackEnd`. Unless s
 | Method and path | Access | Use |
 | --- | --- | --- |
 | `GET /api/stream/events` | Viewer, operator | Opens a Server-Sent Events stream for alert changes and dashboard metrics. Optional `Last-Event-ID` resumes alert replay from the supplied event timestamp. |
-| `GET /ws/map` (WebSocket upgrade) | JWT in first message | Provides tenant-scoped map snapshots and live vehicle updates. Send `{"type":"auth","token":"<JWT>"}` first, then wait for `ready`. Send viewport updates as `{"type":"viewport","viewport":{"west":-10,"south":20,"east":10,"north":40,"zoom":8,"viewportVersion":1}}`. Server messages include `snapshot`, `delta`, `clusters`, and `error`; snapshot/delta/cluster messages echo `viewportVersion`. Authentication must arrive within the configured map auth timeout. |
+| `GET /ws/map` (WebSocket upgrade) | JWT in first message | Provides tenant-scoped map snapshots and live vehicle updates. Send `{"type":"auth","token":"<JWT>"}` first, then wait for `ready`. Send viewport updates as `{"type":"viewport","viewport":{"west":-10,"south":20,"east":10,"north":40,"zoom":8,"viewportVersion":1}}` and `{"type":"ping"}` for heartbeat checks. Server messages include `snapshot`, `delta`, `clusters`, `pong`, and `error`; snapshot/delta/cluster messages echo `viewportVersion`. Authentication must arrive within the configured map auth timeout. |
 
 ## Simulator ingestion and commands
 

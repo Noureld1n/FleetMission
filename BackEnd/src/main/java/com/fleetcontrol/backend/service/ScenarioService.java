@@ -5,7 +5,6 @@ import com.fleetcontrol.backend.dto.response.AlertResponse;
 import com.fleetcontrol.backend.dto.response.OutageScenarioResponse;
 import com.fleetcontrol.backend.dto.response.ScenarioCommandResponse;
 import com.fleetcontrol.backend.exception.ApiException;
-import com.fleetcontrol.backend.model.TelemetryVehicle;
 import com.fleetcontrol.backend.repository.DomainRepository;
 import com.fleetcontrol.backend.repository.ScenarioRepository;
 import com.fleetcontrol.backend.repository.TelemetryLiveRepository;
@@ -19,9 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import java.time.Clock;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.*;
 
 @Service
@@ -33,34 +29,32 @@ public class ScenarioService {
     private final TelemetryLiveRepository live;
     private final TenantTransaction transactions;
     private final ReactiveStringRedisTemplate redis;
-    private final Clock clock;
     private final MeterRegistry meters;
 
     public ScenarioService(ScenarioRepository scenarios,DomainRepository domain,TelemetryRepository telemetry,
             TelemetryLiveRepository live,TenantTransaction transactions,ReactiveStringRedisTemplate redis,
-            Clock clock,MeterRegistry meters) {
+            MeterRegistry meters) {
         this.scenarios=scenarios;this.domain=domain;this.telemetry=telemetry;this.live=live;
-        this.transactions=transactions;this.redis=redis;this.clock=clock;this.meters=meters;
+        this.transactions=transactions;this.redis=redis;this.meters=meters;
     }
 
     public Mono<OutageScenarioResponse> triggerOutage(OutageScenarioRequest request) {
         return DomainSupport.identity().flatMap(identity->{
-            OffsetDateTime recentSince=OffsetDateTime.ofInstant(clock.instant().minusSeconds(300),ZoneOffset.UTC);
             Map<String,Object> payload=Map.of("districtId",request.districtId(),"action","outage",
                     "durationSeconds",request.effectiveDurationSeconds());
             Mono<PreparedOutage> prepared=transactions.inTenantTransaction(()->scenarios.districtName(identity.tenantId(),request.districtId())
                     .switchIfEmpty(Mono.error(new ApiException(HttpStatus.NOT_FOUND,"DISTRICT_NOT_FOUND","District was not found.")))
-                    .flatMap(districtName->scenarios.vehiclesInDistrict(identity.tenantId(),request.districtId(),recentSince).collectList()
+                    .flatMap(districtName->scenarios.vehiclesInDistrict(identity.tenantId(),request.districtId()).collectList()
                             .flatMap(vehicles->scenarios.createOutageCommand(identity.tenantId(),request.districtId(),payload)
                                     .flatMap(commandId->openOutageAlerts(identity,request,districtName,commandId,vehicles)
-                                            .flatMap(alerts->telemetry.markVehiclesFault(identity.tenantId(),vehicles.stream().map(TelemetryVehicle::vehicleId).toList())
+                                            .flatMap(alerts->telemetry.markVehiclesFault(identity.tenantId(),vehicles.stream().map(ScenarioRepository.DistrictVehicle::vehicleId).toList())
                                                     .thenReturn(new PreparedOutage(commandId,vehicles,alerts)))))));
             return prepared.flatMap(result->publishOutage(identity,request.districtId(),result));
         });
     }
 
     private Mono<List<AlertResponse>> openOutageAlerts(TenantIdentity identity,OutageScenarioRequest request,
-            String districtName,UUID commandId,List<TelemetryVehicle> vehicles) {
+            String districtName,UUID commandId,List<ScenarioRepository.DistrictVehicle> vehicles) {
         Map<String,Object> detail=Map.of("scenario","outage","district_name",districtName,
                 "command_id",commandId.toString(),"duration_seconds",request.effectiveDurationSeconds(),
                 "affected_vehicles",vehicles.size());
@@ -78,7 +72,9 @@ public class ScenarioService {
         Mono<Void> alertEvents=Flux.fromIterable(prepared.alerts()).concatMap(alert->
                 redis.convertAndSend(TelemetryLiveRepository.alertChannel(identity.tenantId()),domain.writeJson(alert))
                         .onErrorResume(error->{log.error("Outage alert saved but SSE publish failed; alertId={}",alert.id(),error);return Mono.just(0L);})).then();
-        Mono<Void> liveEvents=Flux.fromIterable(prepared.vehicles()).concatMap(vehicle->live.markFault(identity,vehicle)
+        Mono<Void> liveEvents=Flux.fromIterable(prepared.vehicles())
+                .filter(vehicle->vehicle.latestTelemetry()!=null)
+                .concatMap(vehicle->live.markFault(identity,vehicle.latestTelemetry())
                 .onErrorResume(error->{log.error("Outage vehicle status saved but live map update failed; vehicleId={}",vehicle.vehicleId(),error);return Mono.empty();})).then();
         AlertResponse districtAlert=prepared.alerts().getFirst();
         return Mono.when(alertEvents,liveEvents).then(Mono.fromSupplier(()->{
@@ -101,5 +97,5 @@ public class ScenarioService {
                         Mono.error(new ApiException(HttpStatus.NOT_FOUND,"COMMAND_NOT_FOUND","Command was not found, expired, or was already acknowledged.")))));
     }
 
-    private record PreparedOutage(UUID commandId,List<TelemetryVehicle> vehicles,List<AlertResponse> alerts) {}
+    private record PreparedOutage(UUID commandId,List<ScenarioRepository.DistrictVehicle> vehicles,List<AlertResponse> alerts) {}
 }

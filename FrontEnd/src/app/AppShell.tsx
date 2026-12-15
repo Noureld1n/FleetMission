@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import {
   Activity,
@@ -16,7 +16,9 @@ import {
 import { queryClient } from '@/app/queryClient'
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { useRealtimeStore } from '@/features/realtime/store/realtimeStore'
+import { useAlerts } from '@/features/alerts/hooks/useAlerts'
 import { ConnectionBadge } from '@/shared/ui/Feedback'
+import { useToast } from '@/shared/ui/useToast'
 
 const navigation = [
   { to: '/dashboards', label: 'Overview', icon: LayoutDashboard },
@@ -43,6 +45,10 @@ export function AppShell() {
   const clearSession = useAuthStore((state) => state.clearSession)
   const eventStatus = useRealtimeStore((state) => state.eventStatus)
   const mapStatus = useRealtimeStore((state) => state.mapStatus)
+  const latestAlert = useRealtimeStore((state) => state.latestAlert)
+  const openAlerts = useAlerts({ limit: 1, status: 'open' })
+  const toast = useToast()
+  const alertedRef = useRef('')
   const connectionStatus =
     eventStatus === 'stale' || mapStatus === 'stale'
       ? 'stale'
@@ -57,6 +63,32 @@ export function AppShell() {
               : eventStatus === 'closed' && mapStatus === 'closed'
                 ? 'closed'
                 : 'standby'
+
+  useEffect(() => {
+    if (!latestAlert) return
+    const signature = `${latestAlert.id}:${latestAlert.updatedAt}:${latestAlert.status}`
+    if (alertedRef.current === signature) return
+    alertedRef.current = signature
+    const message =
+      typeof latestAlert.detail.message === 'string'
+        ? latestAlert.detail.message
+        : latestAlert.kind.replaceAll('_', ' ')
+    toast({
+      kind:
+        latestAlert.status === 'resolved'
+          ? 'success'
+          : latestAlert.severity === 'critical'
+            ? 'error'
+            : 'info',
+      title:
+        latestAlert.status === 'resolved'
+          ? 'Alert resolved'
+          : latestAlert.status === 'acknowledged'
+            ? 'Alert acknowledged'
+            : 'New fleet alert',
+      description: message,
+    })
+  }, [latestAlert, toast])
 
   function logout() {
     clearSession()
@@ -79,12 +111,13 @@ export function AppShell() {
     >
       <Icon className="size-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
       <span>{label}</span>
-      {label === 'Alerts' && (
-        <span
-          className="ml-auto size-1.5 rounded-full bg-amber-400"
-          aria-label="Alerts may need attention"
-        />
-      )}
+      {label === 'Alerts' &&
+        (openAlerts.data?.items.length ? (
+          <span
+            className="ml-auto size-1.5 rounded-full bg-amber-400"
+            aria-label="Open alerts need attention"
+          />
+        ) : null)}
     </NavLink>
   ))
 

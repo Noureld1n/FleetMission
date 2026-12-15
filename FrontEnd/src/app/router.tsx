@@ -1,10 +1,10 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { AppShell } from '@/app/AppShell'
-import { PhasePage } from '@/app/PhasePage'
 import { RequireAuth } from '@/app/RouteGuards'
 import { UnauthorizedRedirect } from '@/app/providers'
 import { LoginPage } from '@/features/auth/components/LoginPage'
+import { AlertListPage } from '@/features/alerts/components/AlertListPage'
 import { DashboardListPage } from '@/features/dashboards/components/DashboardListPage'
 import { DistrictsPage } from '@/features/fleet/components/DistrictsPage'
 import { VehicleListPage } from '@/features/fleet/components/VehicleListPage'
@@ -75,16 +75,7 @@ export function AppRouter() {
                   </Suspense>
                 }
               />
-              <Route
-                path="alerts"
-                element={
-                  <PhasePage
-                    eyebrow="Signal and response"
-                    title="Alert center"
-                    description="Review fleet alerts and take operator actions when your role allows it."
-                  />
-                }
-              />
+              <Route path="alerts" element={<AlertListPage />} />
             </Route>
           </Route>
         </Route>

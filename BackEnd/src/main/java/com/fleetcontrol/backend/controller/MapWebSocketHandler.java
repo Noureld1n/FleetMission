@@ -56,7 +56,7 @@ public class MapWebSocketHandler implements WebSocketHandler {
     }
 
     @Override public Mono<Void> handle(WebSocketSession session) {
-        Sinks.Many<WebSocketMessage> input=Sinks.many().multicast().onBackpressureBuffer(64,false);
+        Sinks.Many<WebSocketMessage> input=Sinks.many().replay().limit(64);
         Flux<WebSocketMessage> frames=input.asFlux();
         Mono<Void> wire=session.receive().doOnNext(frame->input.tryEmitNext(frame))
                 .doOnComplete(input::tryEmitComplete).doOnError(input::tryEmitError).then();
@@ -110,7 +110,7 @@ public class MapWebSocketHandler implements WebSocketHandler {
                         viewportZoom, connection, snapshotInProgress, outbound, pending))
                 .then();
         open.incrementAndGet(); meters.counter("map.websocket.connections.opened").increment();
-        return Flux.<Void>merge(send, receive).doFinally(signal -> {
+        return Flux.<Void>merge(receive, send).doFinally(signal -> {
             open.decrementAndGet(); meters.counter("map.websocket.connections.closed").increment();
             registry.removeAll(connection,identity.tenantId()); tileSubscriptions.addAndGet(-tiles.size());
             tiles.clear(); pending.clear(); outbound.tryEmitComplete();
@@ -121,6 +121,7 @@ public class MapWebSocketHandler implements WebSocketHandler {
             AtomicLong version, AtomicInteger viewportZoom, UUID connection,
             AtomicBoolean snapshotInProgress,
             Sinks.Many<Outbound> outbound, Map<UUID, TelemetryVehicle> pending) {
+        if ("ping".equals(message.type())) return emit(outbound, Outbound.pong());
         if (!"viewport".equals(message.type()) || message.viewport()==null)
             return emit(outbound, Outbound.error("INVALID_MESSAGE", "Expected a viewport message."));
         Viewport viewport=message.viewport();

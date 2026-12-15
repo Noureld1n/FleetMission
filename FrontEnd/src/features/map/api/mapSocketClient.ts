@@ -55,6 +55,8 @@ export class MapSocketClient {
   private retryTimer: number | undefined
   private viewportTimer: number | undefined
   private authTimer: number | undefined
+  private heartbeatTimer: number | undefined
+  private staleTimer: number | undefined
   private attempt = 0
   private ready = false
   private readonly token: string
@@ -73,6 +75,8 @@ export class MapSocketClient {
     window.clearTimeout(this.retryTimer)
     window.clearTimeout(this.viewportTimer)
     window.clearTimeout(this.authTimer)
+    window.clearTimeout(this.heartbeatTimer)
+    window.clearTimeout(this.staleTimer)
     const socket = this.socket
     if (socket?.readyState === WebSocket.CONNECTING) {
       // Closing a CONNECTING socket logs a browser warning (common under React StrictMode's
@@ -115,6 +119,7 @@ export class MapSocketClient {
       useRealtimeStore.getState().setMapStatus('authenticating')
       const auth = MapClientMessageSchema.parse({ type: 'auth', token: this.token })
       socket.send(JSON.stringify(auth))
+      this.armHeartbeat()
       this.authTimer = window.setTimeout(
         () => socket.close(1008, 'Map authentication timed out'),
         12_000,
@@ -126,17 +131,26 @@ export class MapSocketClient {
       try {
         json = JSON.parse(event.data)
       } catch {
+        useMapStore.getState().setLastError('The live map received a non-JSON server message.')
         return
       }
       const parsed = MapServerMessageSchema.safeParse(json)
-      if (!parsed.success) return
+      if (!parsed.success) {
+        useMapStore.getState().setLastError('The live map received an invalid server message.')
+        return
+      }
       const message = parsed.data
+      this.armHeartbeat()
+      if (message.type === 'pong') return
       if (message.type === 'ready') {
         window.clearTimeout(this.authTimer)
+        window.clearTimeout(this.heartbeatTimer)
+        window.clearTimeout(this.staleTimer)
         this.attempt = 0
         this.ready = true
         useRealtimeStore.getState().setMapStatus('live')
-        this.sendCurrentViewport()
+        window.setTimeout(() => this.sendCurrentViewport(), 50)
+        this.armHeartbeat()
         return
       }
       if (message.type === 'error') {
@@ -187,5 +201,21 @@ export class MapSocketClient {
       },
       base * (0.75 + Math.random() * 0.5),
     )
+  }
+
+  private armHeartbeat() {
+    window.clearTimeout(this.heartbeatTimer)
+    window.clearTimeout(this.staleTimer)
+    this.heartbeatTimer = window.setTimeout(() => {
+      if (this.socket?.readyState === WebSocket.OPEN) {
+        const ping = MapClientMessageSchema.parse({ type: 'ping' })
+        this.socket.send(JSON.stringify(ping))
+      }
+    }, 20_000)
+    this.staleTimer = window.setTimeout(() => {
+      if (this.stopped) return
+      useRealtimeStore.getState().setMapStatus('stale')
+      this.socket?.close(1001, 'Map heartbeat timed out')
+    }, 45_000)
   }
 }

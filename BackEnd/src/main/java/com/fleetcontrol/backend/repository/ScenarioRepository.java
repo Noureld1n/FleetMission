@@ -23,18 +23,21 @@ public class ScenarioRepository {
                 .bind("tenant",tenant).bind("district",district).map((row,meta)->row.get("name",String.class)).one();
     }
 
-    /** Uses each vehicle's newest recent telemetry position and the tenant-owned district geofence. */
-    public Flux<TelemetryVehicle> vehiclesInDistrict(UUID tenant, UUID district, OffsetDateTime since) {
+    /** Returns every active district assignment and the newest live position when one exists. */
+    public Flux<DistrictVehicle> vehiclesInDistrict(UUID tenant, UUID district) {
         String sql="WITH latest AS (SELECT DISTINCT ON(t.vehicle_id) t.vehicle_id,t.ts,t.seq,t.lat,t.lon,t.heading_deg,t.speed_kmh,t.battery_pct,t.status "+
-                "FROM public.telemetry t JOIN public.vehicles v ON v.tenant_id=t.tenant_id AND v.id=t.vehicle_id "+
-                "WHERE t.tenant_id=:tenant AND v.retired_at IS NULL AND t.ts>=:since ORDER BY t.vehicle_id,t.ts DESC) "+
-                "SELECT l.vehicle_id,l.ts,l.seq,l.lat,l.lon,l.heading_deg,l.speed_kmh,l.battery_pct,l.status "+
-                "FROM latest l JOIN public.districts d ON d.tenant_id=:tenant AND d.id=:district "+
-                "WHERE ST_Covers(d.boundary::geometry,ST_SetSRID(ST_MakePoint(l.lon,l.lat),4326))";
-        return db.sql(sql).bind("tenant",tenant).bind("district",district).bind("since",since)
-                .map((row,meta)->new TelemetryVehicle(row.get("vehicle_id",UUID.class),row.get("ts",OffsetDateTime.class).toInstant(),
+                "FROM public.telemetry t WHERE t.tenant_id=:tenant ORDER BY t.vehicle_id,t.ts DESC) "+
+                "SELECT v.id vehicle_id,l.ts,l.seq,l.lat,l.lon,l.heading_deg,l.speed_kmh,l.battery_pct,l.status "+
+                "FROM public.vehicles v LEFT JOIN latest l ON l.vehicle_id=v.id "+
+                "WHERE v.tenant_id=:tenant AND v.home_district_id=:district AND v.retired_at IS NULL "+
+                "ORDER BY v.id";
+        return db.sql(sql).bind("tenant",tenant).bind("district",district)
+                .map((row,meta)->new DistrictVehicle(
+                        row.get("vehicle_id",UUID.class),
+                        row.get("ts",OffsetDateTime.class)==null?null:row.get("ts",OffsetDateTime.class).toInstant(),
                         row.get("seq",Long.class),row.get("lat",Double.class),row.get("lon",Double.class),
-                        row.get("heading_deg",Float.class),row.get("speed_kmh",Float.class),row.get("battery_pct",Short.class).intValue(),
+                        row.get("heading_deg",Float.class),row.get("speed_kmh",Float.class),
+                        row.get("battery_pct",Short.class)==null?null:row.get("battery_pct",Short.class).intValue(),
                         row.get("status",String.class))).all();
     }
 
@@ -70,5 +73,13 @@ public class ScenarioRepository {
 
     @SuppressWarnings("unchecked") private Map<String,Object> readJson(String value) {
         return (Map<String,Object>)json.readValue(value,Map.class);
+    }
+
+    public record DistrictVehicle(UUID vehicleId, java.time.Instant ts, Long seq, Double lat, Double lon,
+                                  Float headingDeg, Float speedKmh, Integer batteryPct, String status) {
+        public TelemetryVehicle latestTelemetry() {
+            if(ts==null||seq==null||lat==null||lon==null||batteryPct==null||status==null)return null;
+            return new TelemetryVehicle(vehicleId,ts,seq,lat,lon,headingDeg,speedKmh,batteryPct,status);
+        }
     }
 }

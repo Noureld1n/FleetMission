@@ -1,11 +1,17 @@
-import { Activity, Bell, LayoutDashboard, Map, Trash2 } from 'lucide-react'
+import { Activity, Bell, Map, Trash2 } from 'lucide-react'
 import { Link } from 'react-router'
-import { useFleetMetrics } from '@/features/fleet/hooks/useFleetData'
+import { useFleetMetrics, useFleetSummary } from '@/features/fleet/hooks/useFleetData'
 import { useAlerts } from '@/features/alerts/hooks/useAlerts'
 import { DashboardMapWidget } from '@/features/dashboards/components/DashboardMapWidget'
 import { StreamingFleetChart } from '@/features/metrics/components/StreamingFleetChart'
 import { EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
-import type { DashboardWidget, WidgetType } from '@/shared/types/contracts'
+import type {
+  DashboardWidget,
+  FleetSummaryResponse,
+  VehicleStatus,
+  WidgetType,
+} from '@/shared/types/contracts'
+import { useRealtimeStore } from '@/features/realtime/store/realtimeStore'
 
 export type DashboardWidgetDraft = Omit<DashboardWidget, 'id'> & { id: string }
 
@@ -54,14 +60,22 @@ export function DashboardWidgetCard({
           )}
         </div>
       </header>
-      <div className={`min-h-0 flex-1 p-3 ${widget.type === 'map' || widget.type === 'live_chart' ? 'flex flex-col' : ''}`}>
+      <div
+        className={`min-h-0 flex-1 p-3 ${widget.type === 'map' || widget.type === 'live_chart' ? 'flex flex-col' : ''}`}
+      >
         <WidgetBody widget={widget} duplicateMap={duplicateMap} />
       </div>
     </article>
   )
 }
 
-function WidgetBody({ widget, duplicateMap }: { widget: DashboardWidgetDraft; duplicateMap: boolean }) {
+function WidgetBody({
+  widget,
+  duplicateMap,
+}: {
+  widget: DashboardWidgetDraft
+  duplicateMap: boolean
+}) {
   if (widget.type === 'map') {
     return duplicateMap ? (
       <div className="grid min-h-52 flex-1 place-items-center rounded-xl border border-dashed border-amber-300/20 bg-amber-300/[0.035] p-5 text-center text-xs text-amber-100">
@@ -72,7 +86,7 @@ function WidgetBody({ widget, duplicateMap }: { widget: DashboardWidgetDraft; du
     )
   }
   if (widget.type === 'live_chart') return <DashboardLiveChart />
-  if (widget.type === 'status_tiles') return <StatusTilesPending />
+  if (widget.type === 'status_tiles') return <StatusTiles config={widget.config} />
   return <DashboardAlertsWidget config={widget.config} />
 }
 
@@ -94,15 +108,63 @@ function DashboardLiveChart() {
   return <StreamingFleetChart history={query.data.points} fillContainer />
 }
 
-function StatusTilesPending() {
+const statusTileStyles: Record<VehicleStatus, { label: string; color: string }> = {
+  active: { label: 'Active', color: 'text-emerald-300' },
+  idle: { label: 'Idle', color: 'text-slate-300' },
+  charging: { label: 'Charging', color: 'text-sky-300' },
+  offline: { label: 'Offline', color: 'text-amber-300' },
+  fault: { label: 'Fault', color: 'text-rose-300' },
+}
+
+function StatusTiles({ config }: { config: Record<string, unknown> }) {
+  const summary = useFleetSummary()
+  const latestMetric = useRealtimeStore((state) => state.latestMetric)
+  const configuredStatuses = Array.isArray(config.statuses)
+    ? config.statuses.filter(
+        (status): status is VehicleStatus =>
+          typeof status === 'string' && status in statusTileStyles,
+      )
+    : (Object.keys(statusTileStyles) as VehicleStatus[])
+  const statuses = configuredStatuses.length
+    ? configuredStatuses
+    : (Object.keys(statusTileStyles) as VehicleStatus[])
+  if (summary.isPending) return <PageSkeleton rows={1} />
+  if (summary.isError)
+    return (
+      <ErrorState
+        description="Fleet-wide status counts could not be loaded."
+        onRetry={() => void summary.refetch()}
+      />
+    )
+
+  const counts = summary.data as FleetSummaryResponse
   return (
-    <div className="grid min-h-48 place-items-center rounded-xl border border-dashed border-border bg-background/40 p-5 text-center">
-      <div className="max-w-sm">
-        <LayoutDashboard className="mx-auto size-5 text-muted-foreground" />
-        <p className="mt-3 text-xs font-semibold">Fleet-wide counts are not available yet</p>
-        <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-          Status tiles need a tenant-scoped fleet summary endpoint. Counts are intentionally left blank until that endpoint exists.
-        </p>
+    <div className="grid min-h-48 gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {statuses.map((status) => (
+          <div key={status} className="rounded-xl border border-border/80 bg-background/40 p-3">
+            <p className={`text-xl font-semibold ${statusTileStyles[status].color}`}>
+              {counts[status].toLocaleString()}
+            </p>
+            <p className="mt-1 text-[10px] font-medium text-muted-foreground uppercase">
+              {statusTileStyles[status].label}
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-end justify-between gap-3 rounded-xl border border-border/80 bg-background/40 p-3">
+        <div>
+          <p className="text-[10px] font-medium text-muted-foreground uppercase">Fleet total</p>
+          <p className="mt-1 text-lg font-semibold">{counts.total.toLocaleString()}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[10px] text-muted-foreground">Average battery</p>
+          <p className="mt-1 text-sm font-semibold text-primary">
+            {latestMetric?.batteryAverage == null
+              ? 'Awaiting live metric'
+              : `${latestMetric.batteryAverage.toFixed(1)}%`}
+          </p>
+        </div>
       </div>
     </div>
   )
@@ -135,17 +197,37 @@ function DashboardAlertsWidget({ config }: { config: Record<string, unknown> }) 
   return (
     <div className="grid gap-2">
       {query.data.items.map((alert) => {
-        const color = alert.severity === 'critical' ? 'text-rose-300' : alert.severity === 'warning' ? 'text-amber-200' : 'text-sky-200'
-        const message = typeof alert.detail.message === 'string' ? alert.detail.message : alert.kind.replaceAll('_', ' ')
+        const color =
+          alert.severity === 'critical'
+            ? 'text-rose-300'
+            : alert.severity === 'warning'
+              ? 'text-amber-200'
+              : 'text-sky-200'
+        const message =
+          typeof alert.detail.message === 'string'
+            ? alert.detail.message
+            : alert.kind.replaceAll('_', ' ')
         return (
           <div key={alert.id} className="rounded-xl border border-border/80 bg-background/40 p-3">
             <div className="flex items-start justify-between gap-3">
               <p className="text-xs font-medium capitalize">{message}</p>
-              <span className={`shrink-0 text-[9px] font-semibold uppercase ${color}`}>{alert.severity}</span>
+              <span className={`shrink-0 text-[9px] font-semibold uppercase ${color}`}>
+                {alert.severity}
+              </span>
             </div>
             <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
               <span>{new Date(alert.openedAt).toLocaleString()}</span>
-              {alert.vehicleId ? <Link className="text-primary hover:underline" to={`/vehicles/${alert.vehicleId}`}>Vehicle</Link> : alert.districtId ? <Link className="text-primary hover:underline" to="/districts">District</Link> : <span className="capitalize">{alert.status}</span>}
+              {alert.vehicleId ? (
+                <Link className="text-primary hover:underline" to={`/vehicles/${alert.vehicleId}`}>
+                  Vehicle
+                </Link>
+              ) : alert.districtId ? (
+                <Link className="text-primary hover:underline" to="/districts">
+                  District
+                </Link>
+              ) : (
+                <span className="capitalize">{alert.status}</span>
+              )}
             </div>
           </div>
         )

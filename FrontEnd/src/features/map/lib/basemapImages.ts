@@ -25,6 +25,22 @@ function placeDot(): { width: number; height: number; data: Uint8Array } {
   return { width: size, height: size, data }
 }
 
+function placeWoodPattern(): { width: number; height: number; data: Uint8Array } {
+  const size = 8
+  const data = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const offset = (y * size + x) * 4
+      const stripe = x === 0 || x === 4
+      data[offset] = stripe ? 44 : 38
+      data[offset + 1] = stripe ? 52 : 46
+      data[offset + 2] = stripe ? 68 : 60
+      data[offset + 3] = 255
+    }
+  }
+  return { width: size, height: size, data }
+}
+
 /**
  * OpenFreeMap's styles reference `circle-11` for town/city markers while their sprite names it
  * `circle_11`, so MapLibre logs a missing-image warning. Supply a generated dot for that icon
@@ -32,7 +48,11 @@ function placeDot(): { width: number; height: number; data: Uint8Array } {
  */
 export function resolveMissingBasemapImages(map: maplibregl.Map) {
   map.setMissingStyleImageResolver((id) => {
-    if (!id.startsWith('circle-') || map.hasImage(id)) return
-    map.addImage(id, placeDot(), { pixelRatio: PIXEL_RATIO })
+    if (map.hasImage(id)) return
+    if (id === 'wood-pattern') {
+      map.addImage(id, placeWoodPattern())
+      return
+    }
+    if (id.startsWith('circle-')) map.addImage(id, placeDot(), { pixelRatio: PIXEL_RATIO })
   })
 }

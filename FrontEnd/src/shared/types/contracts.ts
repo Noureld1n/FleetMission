@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const uuidSchema = z.guid();
+const uuidSchema = z.guid()
 const dateTimeSchema = z.string().refine((value) => Number.isFinite(Date.parse(value)), {
   message: 'Expected an ISO-8601 date-time',
 })
@@ -109,6 +109,8 @@ export const AlertResponseSchema = z.object({
   detail: recordSchema,
 })
 export type AlertResponse = z.infer<typeof AlertResponseSchema>
+export type AlertSeverity = z.infer<typeof AlertSeveritySchema>
+export type AlertStatus = z.infer<typeof AlertStatusSchema>
 
 export const WidgetTypeSchema = z.enum(['map', 'live_chart', 'status_tiles', 'alert_list'])
 export type WidgetType = z.infer<typeof WidgetTypeSchema>
@@ -160,6 +162,14 @@ export const FleetMetricsResponseSchema = z.object({
   to: dateTimeSchema,
   points: z.array(FleetMetricPointSchema),
 })
+export const FleetSummaryResponseSchema = z.object({
+  total: z.number().int().nonnegative(),
+  idle: z.number().int().nonnegative(),
+  active: z.number().int().nonnegative(),
+  charging: z.number().int().nonnegative(),
+  offline: z.number().int().nonnegative(),
+  fault: z.number().int().nonnegative(),
+})
 export const VehicleHistoryPointSchema = FleetMetricPointSchema.extend({
   speedAverage: z.number().nullable(),
   speedMaximum: z.number().nullable(),
@@ -172,6 +182,7 @@ export const VehicleHistoryResponseSchema = z.object({
 })
 export type FleetMetricPoint = z.infer<typeof FleetMetricPointSchema>
 export type FleetMetricsResponse = z.infer<typeof FleetMetricsResponseSchema>
+export type FleetSummaryResponse = z.infer<typeof FleetSummaryResponseSchema>
 export type VehicleHistoryResponse = z.infer<typeof VehicleHistoryResponseSchema>
 
 export const OutageScenarioRequestSchema = z.object({
@@ -184,6 +195,7 @@ export const OutageScenarioResponseSchema = z.object({
   affectedVehicles: z.number().int().nonnegative(),
   alert: AlertResponseSchema,
 })
+export const RestoreVehicleResponseSchema = z.undefined()
 export type OutageScenarioRequest = z.infer<typeof OutageScenarioRequestSchema>
 export type OutageScenarioResponse = z.infer<typeof OutageScenarioResponseSchema>
 
@@ -222,6 +234,7 @@ export const MapViewportSchema = z
 export const MapClientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('auth'), token: z.string().min(1) }),
   z.object({ type: z.literal('viewport'), viewport: MapViewportSchema }),
+  z.object({ type: z.literal('ping') }),
 ])
 const nullableBase = {
   code: z.string().nullable().optional(),
@@ -232,6 +245,7 @@ const nullableBase = {
 }
 export const MapServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), ...nullableBase }),
+  z.object({ type: z.literal('pong'), ...nullableBase }),
   z.object({
     type: z.literal('snapshot'),
     ...nullableBase,

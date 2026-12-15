@@ -200,9 +200,9 @@ Loading shows skeletons, empty shows a helpful message, error shows a retry acti
 
 Viewers never see edit, acknowledge, or outage buttons, but the backend enforces roles on every request, so the interface only reflects permissions and never grants them.
 
-### One gap to close in the API
+### Fleet summary contract
 
-The status tiles need vehicle counts by status for the whole fleet, and the backend sheet's endpoint list has no route that provides them. The proposal is a `GET /api/fleet/summary` route that returns those counts, which would also feed the fleet-level numbers in the top bar.
+`GET /api/fleet/summary` returns tenant-wide vehicle counts by status. The frontend uses this route for authoritative status tiles instead of inferring totals from a paginated vehicle response.
 
 ## Data and realtime clients
 

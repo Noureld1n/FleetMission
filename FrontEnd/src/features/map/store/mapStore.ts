@@ -26,7 +26,7 @@ export const useMapStore = create<MapState>((set, get) => ({
   lastError: null,
   setViewport: (viewport) => {
     const viewportVersion = get().viewportVersion + 1
-    set({ viewport, viewportVersion, vehicles: {}, clusters: {}, dataMode: 'vehicles' })
+    set({ viewport, viewportVersion })
     return { ...viewport, viewportVersion }
   },
   setSelectedVehicle: (selectedVehicleId) => set({ selectedVehicleId }),
@@ -35,6 +35,8 @@ export const useMapStore = create<MapState>((set, get) => ({
     const state = get()
     if (message.type === 'ready') return true
     if (message.type === 'error') return true
+    if (message.type !== 'snapshot' && message.type !== 'delta' && message.type !== 'clusters')
+      return false
     if (message.viewportVersion !== state.viewportVersion) return false
     if (message.type === 'clusters') {
       set({
@@ -45,6 +47,7 @@ export const useMapStore = create<MapState>((set, get) => ({
       })
       return true
     }
+    if (message.type !== 'snapshot' && message.type !== 'delta') return false
     const incoming = Object.fromEntries(
       message.vehicles.map((vehicle) => [vehicle.vehicleId, vehicle]),
     )

@@ -20,21 +20,38 @@ function dispatchUnauthorized() {
 }
 
 function updateAlertCaches(client: QueryClient, alert: AlertResponse) {
-  client.setQueriesData({ queryKey: queryKeys.alerts() }, (current: unknown) => {
-    if (
-      !current ||
-      typeof current !== 'object' ||
-      !('items' in current) ||
-      !Array.isArray(current.items)
-    )
-      return current
-    const page = current as PageResponse<AlertResponse>
+  for (const [queryKey, current] of client.getQueriesData<PageResponse<AlertResponse>>({
+    queryKey: queryKeys.alerts(),
+  })) {
+    if (!current || !Array.isArray(current.items)) continue
+    const page = current
+    const filters = (queryKey[1] ?? {}) as {
+      status?: string
+      severity?: string
+      limit?: number
+    }
+    const matchesFilters =
+      (!filters.status || filters.status === alert.status) &&
+      (!filters.severity || filters.severity === alert.severity)
     const index = page.items.findIndex((item) => item.id === alert.id)
+    if (!matchesFilters) {
+      if (index >= 0) {
+        client.setQueryData(queryKey, {
+          ...page,
+          items: page.items.filter((item) => item.id !== alert.id),
+        })
+      }
+      continue
+    }
     const items = [...page.items]
     if (index >= 0) items[index] = alert
     else if (alert.status !== 'resolved') items.unshift(alert)
-    return { ...page, items }
-  })
+    client.setQueryData(queryKey, {
+      ...page,
+      items: filters.limit ? items.slice(0, filters.limit) : items,
+    })
+  }
+  void client.invalidateQueries({ queryKey: queryKeys.fleetSummary() })
 }
 
 function parseFrame(raw: string): SseFrame | null {
@@ -130,8 +147,8 @@ export class EventStreamClient {
               receivedFrame = true
               try {
                 this.handleFrame(frame)
-              } catch {
-                // Ignore malformed or schema-invalid events without breaking the stream.
+              } catch (error) {
+                console.warn('Ignoring malformed SSE event', error)
               }
             }
             lastActivity = Date.now()
@@ -177,6 +194,7 @@ export class EventStreamClient {
         data: JSON.parse(frame.data),
       })
       this.lastEventId = message.id
+      useRealtimeStore.getState().appendAlert(message.data)
       updateAlertCaches(this.queryClient, message.data)
       return
     }

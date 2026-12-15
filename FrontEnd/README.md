@@ -1,75 +1,43 @@
-# React + TypeScript + Vite
+# Fleet Mission Control frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 and Vite frontend for the Fleet Mission Control operations workspace.
 
-Currently, two official plugins are available:
+## Setup
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use Node.js 20.19+ or 22.12+.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+The development server proxies `/api`, `/ingest`, `/actuator`, and `/ws` to the backend. Set `BACKEND_PROXY_TARGET` and `MANAGEMENT_PROXY_TARGET` in the environment when the backend ports differ from the defaults.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Environment
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- `VITE_API_BASE_URL`: REST and SSE base URL. Keep `/api` for the development proxy.
+- `VITE_WS_URL`: optional WebSocket URL. Leave empty to derive `/ws/map` from the page origin.
+- `VITE_MAP_STYLE_URL`: MapLibre vector style URL.
+- `VITE_DEMO_VIEWER_EMAIL` and `VITE_DEMO_OPERATOR_EMAIL`: optional public demo account hints.
 
+Do not place API keys, passwords, or other secrets in `VITE_` variables.
+
+## Commands
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run preview
 ```
+
+## Runtime behavior
+
+- One authenticated SSE stream and one map WebSocket are owned by the signed-in app session.
+- REST responses and realtime messages are validated at the network boundary.
+- TanStack Query owns server data; Zustand owns live map and connection state.
+- The `/alerts` page supports filtering and operator acknowledge/resolve actions.
+- Operators can confirm district outage scenarios from `/map`.
+- Status tiles use `GET /api/fleet/summary`, so counts cover the entire tenant fleet.

@@ -113,6 +113,25 @@ public class TelemetryLiveRepository {
             redis.call('HSET',state,'status','fault')
             return seq
             """,Long.class);
+    private static final DefaultRedisScript<Long> RESTORE_ACTIVE_SCRIPT=new DefaultRedisScript<>("""
+            local state=KEYS[1]; local geo=KEYS[2]; local counts=KEYS[3]
+            local vehicle=ARGV[1]; local zoom=tonumber(ARGV[2])
+            if redis.call('EXISTS',state)==0 then
+              redis.call('HSET',state,'seq',ARGV[3],'lat',ARGV[4],'lon',ARGV[5],'battery',ARGV[8],
+                'status','active','ts',ARGV[6],'ts_epoch_ms',ARGV[7])
+              if ARGV[9]~='' then redis.call('HSET',state,'heading',ARGV[9]) end
+              if ARGV[10]~='' then redis.call('HSET',state,'speed',ARGV[10]) end
+              local n=2^zoom; local safe=math.max(-85.05112878,math.min(85.05112878,tonumber(ARGV[4])))
+              local rad=safe*math.pi/180; local x=math.floor((tonumber(ARGV[5])+180)/360*n)
+              local y=math.floor((1-math.log(math.tan(rad)+1/math.cos(rad))/math.pi)/2*n)
+              redis.call('GEOADD',geo,ARGV[5],ARGV[4],vehicle)
+              redis.call('HINCRBY',counts,math.max(0,math.min(n-1,x))..':'..math.max(0,math.min(n-1,y)),1)
+            end
+            if redis.call('HGET',state,'status')=='active' then return 0 end
+            local seq=redis.call('HINCRBY',state,'seq',1)
+            redis.call('HSET',state,'status','active')
+            return seq
+            """,Long.class);
 
     private final ReactiveStringRedisTemplate redis;
     private final TelemetryRepository telemetry;
@@ -163,26 +182,54 @@ public class TelemetryLiveRepository {
                             .flatMap(state->publish(identity,state).thenReturn(state));
                 });
     }
+    public Mono<TelemetryVehicle> restoreActive(TenantIdentity identity,TelemetryVehicle latest) {
+        String key=vehicleKey(identity.tenantId(),latest.vehicleId());
+        List<String> args=List.of(latest.vehicleId().toString(),Integer.toString(zoom),Long.toString(latest.seq()),
+                Double.toString(latest.lat()),Double.toString(latest.lon()),latest.ts().toString(),
+                Long.toString(latest.ts().toEpochMilli()),Integer.toString(latest.batteryPct()),
+                string(latest.headingDeg()),string(latest.speedKmh()));
+        return redis.execute(RESTORE_ACTIVE_SCRIPT,List.of(key,geoKey(identity.tenantId()),tileCountsKey(identity.tenantId(),zoom)),args.toArray())
+                .next().defaultIfEmpty(0L).flatMap(changed->{
+                    if(changed==0L)return Mono.empty();
+                    return readLiveState(identity.tenantId(),latest.vehicleId())
+                            .flatMap(state->publish(identity,state).thenReturn(state));
+                });
+    }
     /** Reads tenant geo members in the world-sized circle, then their current live hashes. */
     public Flux<TelemetryVehicle> snapshot(TenantIdentity identity) {
         Circle world = new Circle(new Point(0, 0), new Distance(20_100, Metrics.KILOMETERS));
         return redis.opsForGeo().radius(geoKey(identity.tenantId()), world,
                         RedisGeoCommands.GeoRadiusCommandArgs.newGeoRadiusArgs().includeCoordinates())
-                .flatMap(result -> {
-                    try { return readLiveState(identity.tenantId(), UUID.fromString(result.getContent().getName())); }
-                    catch (IllegalArgumentException invalid) { return Mono.empty(); }
+                .collectList().flatMapMany(results -> {
+                    if(results.isEmpty()) return telemetry.latestForTenant(identity.tenantId());
+                    return Flux.fromIterable(results).flatMap(result -> {
+                        try { return readLiveState(identity.tenantId(), UUID.fromString(result.getContent().getName())); }
+                        catch (IllegalArgumentException invalid) { return Mono.empty(); }
+                    });
                 });
     }
     public Mono<Map<String, Long>> clusterCounts(TenantIdentity identity, Set<String> tiles, int viewportZoom) {
         return redis.<String, String>opsForHash().entries(tileCountsKey(identity.tenantId(), zoom))
-                .<Map.Entry<String,Long>>handle((entry, sink) -> {
-                    String[] coordinates=entry.getKey().split(":",2);
-                    int x=Integer.parseInt(coordinates[0]), y=Integer.parseInt(coordinates[1]);
-                    int shift=Math.max(0,zoom-viewportZoom);
-                    String parent=(x>>shift)+":"+(y>>shift);
-                    if(tiles.contains(parent))sink.next(Map.entry(parent,Long.parseLong(entry.getValue())));
-                })
-                .collect(HashMap<String,Long>::new,(counts,entry)->counts.merge(entry.getKey(),entry.getValue(),Long::sum));
+                .collectList().flatMap(entries -> {
+                    if(entries.isEmpty()) return telemetry.latestForTenant(identity.tenantId())
+                            .collect(HashMap<String,Long>::new,(counts,vehicle)->{
+                                String tile=tileFor(vehicle.lat(),vehicle.lon(),zoom);
+                                String[] coordinates=tile.split(":",2);
+                                int x=Integer.parseInt(coordinates[0]), y=Integer.parseInt(coordinates[1]);
+                                int shift=Math.max(0,zoom-viewportZoom);
+                                String parent=(x>>shift)+":"+(y>>shift);
+                                if(tiles.contains(parent))counts.merge(parent,1L,Long::sum);
+                            });
+                    return Flux.fromIterable(entries)
+                            .<Map.Entry<String,Long>>handle((entry, sink) -> {
+                                String[] coordinates=entry.getKey().split(":",2);
+                                int x=Integer.parseInt(coordinates[0]), y=Integer.parseInt(coordinates[1]);
+                                int shift=Math.max(0,zoom-viewportZoom);
+                                String parent=(x>>shift)+":"+(y>>shift);
+                                if(tiles.contains(parent))sink.next(Map.entry(parent,Long.parseLong(entry.getValue())));
+                            })
+                            .collect(HashMap<String,Long>::new,(counts,entry)->counts.merge(entry.getKey(),entry.getValue(),Long::sum));
+                });
     }
     public static String tileFor(double lat, double lon, int zoom) {
         int n = 1 << zoom;

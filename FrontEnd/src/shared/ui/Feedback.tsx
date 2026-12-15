@@ -168,6 +168,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Continue',
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: {
@@ -175,6 +176,7 @@ export function ConfirmDialog({
   title: string
   description: string
   confirmLabel?: string
+  confirmDisabled?: boolean
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -205,7 +207,9 @@ export function ConfirmDialog({
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          <Button onClick={onConfirm}>{confirmLabel}</Button>
+          <Button onClick={onConfirm} disabled={confirmDisabled}>
+            {confirmLabel}
+          </Button>
         </div>
       </div>
     </dialog>

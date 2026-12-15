@@ -92,4 +92,10 @@ public class TelemetryRepository {
         for(int i=0;i<vehicleIds.size();i++) q=q.bind("vehicle"+i,vehicleIds.get(i));
         return q.fetch().rowsUpdated().then();
     }
+
+    public Mono<Boolean> restoreVehicleActive(UUID tenantId,UUID vehicleId) {
+        return db.sql("UPDATE public.vehicles SET status='active' WHERE tenant_id=:tenant AND id=:vehicle AND status<>'active' RETURNING id")
+                .bind("tenant",tenantId).bind("vehicle",vehicleId)
+                .map((r,m)->true).one().defaultIfEmpty(false);
+    }
 }

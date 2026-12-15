@@ -31,6 +31,9 @@ export default defineConfig(({ mode }) => {
     resolve: {
       tsconfigPaths: true,
     },
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react-router'],
+    },
     server: {
       proxy: {
         '/api': { target: backendTarget, changeOrigin: true },

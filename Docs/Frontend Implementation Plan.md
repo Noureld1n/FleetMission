@@ -109,7 +109,7 @@ The browser does not call `POST /ingest/v1/telemetry`, `GET /ingest/v1/commands`
 - [x] Build `/vehicles/:id` with latest state, status, district, and a Recharts history panel using `from`/`to` query parameters.
 - [x] Build district selection/display from `GET /api/districts`; add an operator district creation form for `POST /api/districts` with closed polygon rings and map-friendly validation.
 - [x] Build fleet metric query hooks and render the slower per-minute history series.
-- Add the fleet-summary endpoint to backend integration before showing authoritative counts in status tiles.
+- [x] Add the fleet-summary endpoint to backend integration before showing authoritative counts in status tiles.
 - Handle 404, empty latest state, invalid query ranges, paging, and retry without blanking the whole application shell.
 
 ### Completion gate
@@ -160,7 +160,7 @@ The browser does not call `POST /ingest/v1/telemetry`, `GET /ingest/v1/commands`
 - [x] Use React Grid Layout v2 with `useContainerWidth` and both required stylesheets. Map widgets allow map interaction without dragging the dashboard; dragging starts from the widget header.
 - [x] Add owner-only edit mode, drag/resize, local unsaved layout state, save via one `PUT /api/dashboards/{id}`, cancel, and leave-page confirmation.
 - [x] Implement create and delete flows using the corresponding dashboard endpoints, including confirmation and success/error feedback.
-- [x] Complete the widget registry for map, live chart, status tiles, and alert list. Status tiles show the documented pending state until the tenant-wide fleet-summary endpoint exists. Keep view-only mode safe for viewers and edits limited to dashboard owners.
+- [x] Complete the widget registry for map, live chart, status tiles, and alert list. Status tiles use the tenant-wide fleet-summary endpoint. Keep view-only mode safe for viewers and edits limited to dashboard owners.
 - [x] Enforce the one-active-map rule: `/map` and a dashboard map widget cannot both mount a map WebSocket simultaneously.
 - [x] Add resize observers so MapLibre calls `resize` and charts update size when widget dimensions change.
 - [x] Ensure dashboard state survives query reloads and only persists after explicit save.
@@ -173,17 +173,18 @@ The browser does not call `POST /ingest/v1/telemetry`, `GET /ingest/v1/commands`
 
 ### Work
 
-- Build `/alerts` with status/severity filters and operator acknowledge/resolve actions. Keep the list synchronized with SSE events and REST query cache.
-- Add toast/inline feedback for new and updated alerts; link an alert to its district or vehicle where available.
-- Complete the outage flow on the map: choose/confirm a district and duration, call `POST /api/scenarios/outage`, show affected vehicle count, and let SSE/WebSocket updates drive alert, map, and status changes.
-- Update district styling for active district outage alerts; selected and affected vehicles receive a clear visual treatment and accessible status label.
-- Polish the “demo moment”: triggering outage yields an immediate confirmation, live critical alert, district emphasis, vehicle status change, and updated status/metric visuals as new simulator telemetry arrives.
-- Verify `fleet.metrics` event use in charts; do not fabricate chart points in the browser to make the demo look active.
-- Add reconnection, stale-data, offline map, API error, and session-expiry copy and interactions.
+- [x] Build `/alerts` with status/severity filters and operator acknowledge/resolve actions. Keep the list synchronized with SSE events and REST query cache.
+- [x] Add toast/inline feedback for new and updated alerts; link an alert to its district or vehicle where available.
+- [x] Complete the outage flow on the map: choose/confirm a district and duration, call `POST /api/scenarios/outage`, show affected vehicle count, and let SSE/WebSocket updates drive alert, map, and status changes.
+- [x] Add an operator-only restore action for faulted vehicles that restores active status and resolves the vehicle outage alert.
+- [x] Update district styling for active district outage alerts; selected and affected vehicles receive a clear visual treatment and accessible status label.
+- [x] Polish the “demo moment”: triggering outage yields an immediate confirmation, live critical alert, district emphasis, vehicle status change, and updated status/metric visuals as new simulator telemetry arrives.
+- [x] Verify `fleet.metrics` event use in charts; do not fabricate chart points in the browser to make the demo look active.
+- [x] Add reconnection, stale-data, offline map, API error, and session-expiry copy and interactions.
 
 ### Completion gate
 
-- A viewer can follow alerts and live changes but cannot mutate data; an operator can acknowledge/resolve alerts and trigger an outage; the visible updates stay tenant-scoped.
+- [x] A viewer can follow alerts and live changes but cannot mutate data; an operator can acknowledge/resolve alerts and trigger an outage; the visible updates stay tenant-scoped.
 
 ## Phase 7: Quality, accessibility, and release
 

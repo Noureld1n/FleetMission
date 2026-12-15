@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createDistrict,
+  getAllVehicles,
+  getDistrictVehicles,
   getDistricts,
   getFleetMetrics,
+  getFleetSummary,
   getVehicle,
+  restoreVehicleActive,
   getVehicleHistory,
   getVehicles,
   type DateRange,
@@ -14,6 +18,21 @@ import { queryKeys } from '@/shared/api/queryKeys'
 
 export function useVehicles(filters: VehicleFilters) {
   return useQuery({ queryKey: queryKeys.vehicles(filters), queryFn: () => getVehicles(filters) })
+}
+
+export function useDistrictVehicles(districtId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.districtVehicles(districtId ?? ''),
+    queryFn: () => getDistrictVehicles(districtId as string),
+    enabled: Boolean(districtId),
+  })
+}
+
+export function useVehicleKinds() {
+  return useQuery({
+    queryKey: queryKeys.vehicleKinds(),
+    queryFn: getAllVehicles,
+  })
 }
 
 export function useVehicle(id: string) {
@@ -43,10 +62,29 @@ export function useFleetMetrics(range: DateRange) {
   })
 }
 
+export function useFleetSummary() {
+  return useQuery({ queryKey: queryKeys.fleetSummary(), queryFn: getFleetSummary })
+}
+
 export function useCreateDistrict() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (request: CreateDistrictRequest) => createDistrict(request),
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: queryKeys.districts() }),
+  })
+}
+
+export function useRestoreVehicleActive() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: restoreVehicleActive,
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.fleetSummary() }),
+        queryClient.invalidateQueries({ queryKey: ['vehicles'] }),
+        queryClient.invalidateQueries({ queryKey: ['district-vehicles'] }),
+      ])
+    },
   })
 }

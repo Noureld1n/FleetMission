@@ -51,6 +51,21 @@ public class DomainRepository {
         q=cursor==null?q.bindNull("cursor",UUID.class):q.bind("cursor",cursor);
         return q.map((r,m)->vehicle(r)).all();
     }
+    public Mono<FleetSummaryResponse> fleetSummary() {
+        return db.sql("""
+                SELECT COUNT(*) AS total,
+                       COUNT(*) FILTER (WHERE status='idle') AS idle,
+                       COUNT(*) FILTER (WHERE status='active') AS active,
+                       COUNT(*) FILTER (WHERE status='charging') AS charging,
+                       COUNT(*) FILTER (WHERE status='offline') AS offline,
+                       COUNT(*) FILTER (WHERE status='fault') AS fault
+                FROM public.vehicles
+                """)
+                .map((r,m)->new FleetSummaryResponse(
+                        r.get("total",Long.class),r.get("idle",Long.class),r.get("active",Long.class),
+                        r.get("charging",Long.class),r.get("offline",Long.class),r.get("fault",Long.class)))
+                .one();
+    }
     public Mono<VehicleResponse> vehicle(UUID id) {
         return db.sql("SELECT id,external_ref,kind,home_district_id,status,created_at,retired_at FROM public.vehicles WHERE id=:id")
                 .bind("id",id).map((r,m)->vehicle(r)).one();

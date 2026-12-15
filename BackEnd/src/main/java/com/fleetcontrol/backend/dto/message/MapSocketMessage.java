@@ -12,6 +12,7 @@ public final class MapSocketMessage {
     public record Outbound(String type, String code, String message, Long viewportVersion,
                            List<TelemetryVehicle> vehicles, Map<String, Long> clusters) {
         public static Outbound ready() { return new Outbound("ready", null, null, null, null, null); }
+        public static Outbound pong() { return new Outbound("pong", null, null, null, null, null); }
         public static Outbound error(String code, String message) { return new Outbound("error", code, message, null, null, null); }
         public static Outbound snapshot(long version, List<TelemetryVehicle> vehicles) { return new Outbound("snapshot", null, null, version, vehicles, null); }
         public static Outbound delta(long version, List<TelemetryVehicle> vehicles) { return new Outbound("delta", null, null, version, vehicles, null); }

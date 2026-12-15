@@ -38,6 +38,9 @@ public class DomainService {
         String s=DomainSupport.enumValue(VehicleStatus.class,status,"VEHICLE_STATUS"); UUID d=uuid(district,"district"); UUID c=DomainSupport.cursor(cursor); int n=DomainSupport.limit(limit);
         return inTransaction(()->repository.vehicles(s,d,c,n+1).collectList().map(rows->page(rows,n,VehicleResponse::id)));
     }
+    public Mono<FleetSummaryResponse> fleetSummary() {
+        return inTransaction(repository::fleetSummary);
+    }
     public Mono<VehicleResponse> vehicle(UUID id) {
         return DomainSupport.identity().flatMap(identity->inTransaction(()->repository.vehicle(id)
                 .switchIfEmpty(notFound("VEHICLE_NOT_FOUND","Vehicle was not found.")))
