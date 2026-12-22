@@ -1,4 +1,5 @@
 import { apiRequest } from '@/shared/api/http'
+import { getAllPages } from '@/shared/api/pages'
 import {
   CreateDistrictRequestSchema,
   DistrictResponseSchema,
@@ -24,7 +25,14 @@ export type VehicleFilters = {
   cursor?: string
   limit?: number
 }
-export type DateRange = { from: string; to: string }
+
+/**
+ * Start of a history window that ends now. The server closes the window at its own clock and rejects
+ * more than seven days, so `to` is left out and the start keeps a minute of slack.
+ */
+function daysAgo(days: number) {
+  return new Date(Date.now() - days * 86_400_000 + 60_000).toISOString()
+}
 
 export function getVehicles(
   filters: VehicleFilters = {},
@@ -36,46 +44,28 @@ export function getVehicles(
   return apiRequest(`/vehicles?${params}`, pageResponseSchema(VehicleResponseSchema))
 }
 
-export async function getAllVehicles(): Promise<VehicleResponse[]> {
-  const vehicles: VehicleResponse[] = []
-  let cursor: string | undefined
-  do {
-    const page = await getVehicles({ limit: 100, cursor })
-    vehicles.push(...page.items)
-    cursor = page.nextCursor ?? undefined
-  } while (cursor)
-  return vehicles
-}
-
-export async function getDistrictVehicles(districtId: string): Promise<VehicleResponse[]> {
-  const items: VehicleResponse[] = []
-  let cursor: string | undefined
-  do {
-    const page = await getVehicles({ district: districtId, limit: 100, cursor })
-    items.push(...page.items)
-    cursor = page.nextCursor ?? undefined
-  } while (cursor)
-  return items
+export function getAllVehicles(): Promise<VehicleResponse[]> {
+  return getAllPages((cursor) => getVehicles({ limit: 100, cursor }))
 }
 
 export function getVehicle(id: string): Promise<VehicleResponse> {
   return apiRequest(`/vehicles/${encodeURIComponent(id)}`, VehicleResponseSchema)
 }
 
-export function getVehicleHistory(id: string, range: DateRange): Promise<VehicleHistoryResponse> {
-  const params = new URLSearchParams({ from: range.from, to: range.to })
+export function getVehicleHistory(id: string, days: number): Promise<VehicleHistoryResponse> {
+  const params = new URLSearchParams({ from: daysAgo(days) })
   return apiRequest(
     `/vehicles/${encodeURIComponent(id)}/history?${params}`,
     VehicleHistoryResponseSchema,
   )
 }
 
-export function getDistricts(
-  cursor?: string,
-): Promise<{ items: DistrictResponse[]; nextCursor: string | null }> {
-  const params = new URLSearchParams({ limit: '100' })
-  if (cursor) params.set('cursor', cursor)
-  return apiRequest(`/districts?${params}`, pageResponseSchema(DistrictResponseSchema))
+export function getDistricts(): Promise<DistrictResponse[]> {
+  return getAllPages((cursor) => {
+    const params = new URLSearchParams({ limit: '100' })
+    if (cursor) params.set('cursor', cursor)
+    return apiRequest(`/districts?${params}`, pageResponseSchema(DistrictResponseSchema))
+  })
 }
 
 export type CreateDistrictRequest = {
@@ -94,8 +84,8 @@ export function createDistrict(request: CreateDistrictRequest): Promise<District
   })
 }
 
-export function getFleetMetrics(range: DateRange): Promise<FleetMetricsResponse> {
-  const params = new URLSearchParams({ from: range.from, to: range.to })
+export function getFleetMetrics(): Promise<FleetMetricsResponse> {
+  const params = new URLSearchParams({ from: daysAgo(1) })
   return apiRequest(`/metrics/fleet?${params}`, FleetMetricsResponseSchema)
 }
 

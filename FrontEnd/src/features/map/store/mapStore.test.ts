@@ -95,4 +95,12 @@ describe('map store', () => {
 
     expect(useMapStore.getState().vehicles[vehicle(0).vehicleId].seq).toBe(5)
   })
+
+  it('keeps the counts when a vehicle update arrives while zoomed out', () => {
+    const { setViewport, applyMessage } = useMapStore.getState()
+    const { viewportVersion } = setViewport({ west: 30, south: 29, east: 32, north: 31, zoom: 8 })
+    applyMessage({ type: 'clusters', viewportVersion, vehicles: null, clusters: { '1:1': 4 } })
+    applyMessage({ type: 'delta', viewportVersion, vehicles: [vehicle(5)], clusters: null })
+    expect(useMapStore.getState()).toMatchObject({ dataMode: 'clusters', clusters: { '1:1': 4 } })
+  })
 })

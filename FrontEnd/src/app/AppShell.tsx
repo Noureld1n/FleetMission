@@ -1,22 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import {
-  Activity,
-  Bell,
-  ChevronRight,
-  Command,
-  LayoutDashboard,
-  LogOut,
-  Map,
-  MapPinned,
-  Menu,
-  Truck,
-  X,
-} from 'lucide-react'
-import { queryClient } from '@/app/queryClient'
+import { useEffect, useRef } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { Bell, LayoutDashboard, LogOut, Map, MapPinned, Truck } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { useRealtimeStore } from '@/features/realtime/store/realtimeStore'
 import { useAlerts } from '@/features/alerts/hooks/useAlerts'
+import { alertTitle } from '@/features/alerts/lib/alertText'
 import { ConnectionBadge } from '@/shared/ui/Feedback'
 import { useToast } from '@/shared/ui/useToast'
 
@@ -29,18 +17,16 @@ const navigation = [
 ]
 
 function pageTitle(pathname: string) {
-  if (pathname.startsWith('/map')) return 'Live fleet map'
+  if (pathname.startsWith('/map')) return 'Live map'
   if (pathname.startsWith('/vehicles')) return 'Vehicles'
   if (pathname.startsWith('/districts')) return 'Districts'
-  if (pathname.startsWith('/alerts')) return 'Alert center'
-  if (pathname.startsWith('/dashboards/')) return 'Dashboard workspace'
-  return 'Operations overview'
+  if (pathname.startsWith('/alerts')) return 'Alerts'
+  if (pathname.startsWith('/dashboards/')) return 'Dashboard'
+  return 'Overview'
 }
 
 export function AppShell() {
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const location = useLocation()
-  const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
   const eventStatus = useRealtimeStore((state) => state.eventStatus)
@@ -48,7 +34,7 @@ export function AppShell() {
   const latestAlert = useRealtimeStore((state) => state.latestAlert)
   const openAlerts = useAlerts({ limit: 1, status: 'open' })
   const toast = useToast()
-  const alertedRef = useRef('')
+  const alertedRef = useRef(new Set<string>())
   const connectionStatus =
     eventStatus === 'stale' || mapStatus === 'stale'
       ? 'stale'
@@ -66,13 +52,10 @@ export function AppShell() {
 
   useEffect(() => {
     if (!latestAlert) return
-    const signature = `${latestAlert.id}:${latestAlert.updatedAt}:${latestAlert.status}`
-    if (alertedRef.current === signature) return
-    alertedRef.current = signature
-    const message =
-      typeof latestAlert.detail.message === 'string'
-        ? latestAlert.detail.message
-        : latestAlert.kind.replaceAll('_', ' ')
+    // A battery that keeps draining updates its alert many times; announce each stage once.
+    const signature = `${latestAlert.id}:${latestAlert.status}:${latestAlert.severity}`
+    if (alertedRef.current.has(signature)) return
+    alertedRef.current.add(signature)
     toast({
       kind:
         latestAlert.status === 'resolved'
@@ -86,141 +69,116 @@ export function AppShell() {
           : latestAlert.status === 'acknowledged'
             ? 'Alert acknowledged'
             : 'New fleet alert',
-      description: message,
+      description: alertTitle(latestAlert),
     })
   }, [latestAlert, toast])
 
-  function logout() {
-    clearSession()
-    queryClient.clear()
-    void navigate('/login', { replace: true })
-  }
-
-  const navLinks = navigation.map(({ to, label, icon: Icon }) => (
-    <NavLink
-      key={to}
-      to={to}
-      onClick={() => setMobileNavOpen(false)}
-      className={({ isActive }) =>
-        `group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-          isActive
-            ? 'bg-primary/12 text-primary ring-1 ring-inset ring-primary/15'
-            : 'text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-        }`
-      }
-    >
-      <Icon className="size-[18px] shrink-0" strokeWidth={1.8} aria-hidden="true" />
-      <span>{label}</span>
-      {label === 'Alerts' &&
-        (openAlerts.data?.items.length ? (
-          <span
-            className="ml-auto size-1.5 rounded-full bg-amber-400"
-            aria-label="Open alerts need attention"
-          />
-        ) : null)}
-    </NavLink>
-  ))
+  const hasOpenAlerts = Boolean(openAlerts.data?.items.length)
 
   return (
     <div className="min-h-svh bg-background text-foreground">
-      {mobileNavOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden"
-          onClick={() => setMobileNavOpen(false)}
-        />
-      )}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[264px] flex-col border-r border-sidebar-border bg-sidebar px-4 py-5 transition-transform md:translate-x-0 ${mobileNavOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}
-        aria-label="Main navigation"
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-lg bg-primary px-4 py-2 font-semibold text-background focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
-        <div className="flex items-center gap-3 px-2">
-          <div className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/15">
-            <Command className="size-5" strokeWidth={2.2} aria-hidden="true" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold tracking-tight">Fleet Mission</p>
-            <p className="mt-0.5 text-[10px] font-semibold tracking-[0.2em] text-muted-foreground uppercase">
-              Control center
-            </p>
-          </div>
-          <button
-            className="rounded-lg p-2 text-muted-foreground hover:bg-sidebar-accent md:hidden"
-            onClick={() => setMobileNavOpen(false)}
-            aria-label="Close menu"
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-border bg-background">
+        <div className="flex h-14 items-stretch gap-8 px-4 sm:px-8">
+          <Link
+            to="/dashboards"
+            className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[-0.01em] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="size-4" />
-          </button>
-        </div>
+            <img src="/favicon.svg" alt="" className="size-7" />
+            Fleet Mission
+          </Link>
 
-        <div className="mt-9 px-3 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground/75 uppercase">
-          Workspace
-        </div>
-        <nav className="mt-3 grid gap-1">{navLinks}</nav>
+          <nav className="hidden items-stretch gap-1 md:flex" aria-label="Main navigation">
+            {navigation.map(({ to, label }) => (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  `relative flex items-center px-3 text-[15px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:px-4 ${
+                    isActive
+                      ? 'text-foreground shadow-[inset_0_-2px_0_var(--lamp)]'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`
+                }
+              >
+                {label}
+                {label === 'Alerts' && hasOpenAlerts && (
+                  <span
+                    role="img"
+                    className="ml-2 size-2 rounded-full bg-lamp"
+                    aria-label="Open alerts need attention"
+                  />
+                )}
+              </NavLink>
+            ))}
+          </nav>
 
-        <div className="mt-auto rounded-2xl border border-sidebar-border bg-sidebar-accent/45 p-3.5">
-          <ConnectionBadge status={connectionStatus} />
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            Events: {eventStatus} <span className="text-border">·</span> Map: {mapStatus}
-          </p>
-        </div>
-      </aside>
-
-      <div className="md:pl-[264px]">
-        <header className="sticky top-0 z-30 flex h-[72px] items-center gap-4 border-b border-border/80 bg-background/85 px-4 backdrop-blur-xl sm:px-7">
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-muted md:hidden"
-            aria-label="Open navigation"
-          >
-            <Menu className="size-5" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span>Fleet Mission</span>
-              <ChevronRight className="size-3" />
-              <span className="truncate text-foreground/80">{pageTitle(location.pathname)}</span>
-            </div>
-            <h1 className="mt-1 truncate text-sm font-semibold tracking-tight sm:text-base">
-              {pageTitle(location.pathname)}
-            </h1>
-          </div>
-          <div className="hidden items-center gap-2 rounded-full border border-border bg-card/75 px-3 py-1.5 text-xs text-muted-foreground sm:flex">
-            <Activity className="size-3.5 text-primary" />
-            {user?.tenantName ?? 'Fleet workspace'}
-          </div>
-          <div className="flex items-center gap-3 border-l border-border pl-3 sm:pl-5">
-            <div className="hidden text-right sm:block">
-              <p className="max-w-36 truncate text-xs font-medium">
+          <div className="ml-auto flex min-w-0 items-center gap-4">
+            <ConnectionBadge
+              status={connectionStatus}
+              detail={`Events: ${eventStatus}. Map: ${mapStatus}.`}
+            />
+            <p className="hidden min-w-0 text-right text-[13px] leading-snug lg:block">
+              <span className="block max-w-44 truncate font-medium">
                 {user?.displayName || user?.email}
-              </p>
-              <p className="mt-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
-                {user?.role}
-              </p>
-            </div>
-            <div
-              className="grid size-9 place-items-center rounded-full border border-primary/25 bg-primary/10 text-xs font-semibold text-primary"
-              aria-hidden="true"
-            >
-              {(user?.displayName || user?.email || 'FM').slice(0, 1).toUpperCase()}
-            </div>
+              </span>
+              <span className="block text-muted-foreground capitalize">{user?.role}</span>
+            </p>
             <button
               type="button"
-              onClick={logout}
-              className="rounded-lg p-2 text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => clearSession('signed-out')}
+              className="grid size-10 place-items-center rounded-sm text-muted-foreground outline-none hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Log out"
+              title="Log out"
             >
-              <LogOut className="size-4" />
+              <LogOut className="size-5" />
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="mx-auto w-full max-w-[1600px] p-4 sm:p-7 lg:p-9">
-          <Outlet />
-        </main>
-      </div>
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-[1440px] px-4 pt-8 pb-28 outline-none sm:px-8 md:pb-16"
+      >
+        <h1 className="sr-only">{pageTitle(location.pathname)}</h1>
+        <Outlet />
+      </main>
+
+      <nav
+        aria-label="Main navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {navigation.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              `relative flex h-16 flex-col items-center justify-center gap-0.5 text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                isActive
+                  ? 'text-foreground shadow-[inset_0_2px_0_var(--lamp)]'
+                  : 'text-muted-foreground'
+              }`
+            }
+          >
+            <Icon className="size-5" aria-hidden="true" />
+            {label}
+            {label === 'Alerts' && hasOpenAlerts && (
+              <span
+                role="img"
+                className="absolute top-2 left-[calc(50%+0.5rem)] size-2 rounded-full bg-lamp"
+                aria-label="Open alerts need attention"
+              />
+            )}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   )
 }

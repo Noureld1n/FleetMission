@@ -340,10 +340,9 @@ The auth store holds the token in memory and mirrors it to session storage. If t
 | Tool | Purpose |
 | --- | --- |
 | `RequireAuth` route wrapper | Redirects anonymous visitors to the login route and remembers where they were going |
-| `RequireRole` route wrapper | Blocks operator-only routes for viewers with a clear message |
-| `Can` component | Hides buttons such as edit, acknowledge, resolve, and trigger outage for viewers |
+| Role checks in components | Hide buttons such as edit, acknowledge, resolve, and start outage for viewers |
 
-The role comes from the user returned by `GET /api/me`. These tools only reflect permissions in the interface; the backend still enforces every one.
+The role comes from the user returned by `GET /api/me`. These checks only reflect permissions in the interface; the backend still enforces every one.
 
 ### Hardening checklist
 

@@ -23,6 +23,7 @@ import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -33,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 public class MapWebSocketHandler implements WebSocketHandler {
     private static final int MAX_PENDING_VEHICLES = 4096;
+    private static final Duration CLUSTER_REFRESH_INTERVAL = Duration.ofSeconds(1);
     private final WebSocketJwtAuthenticator authenticator;
     private final TelemetryLiveRepository live;
     private final MapUpdateDispatcher updateDispatcher;
@@ -79,10 +81,17 @@ public class MapWebSocketHandler implements WebSocketHandler {
         AtomicLong viewportVersion = new AtomicLong(-1);
         AtomicInteger viewportZoom = new AtomicInteger(properties.map().tileZoom());
         AtomicBoolean snapshotInProgress = new AtomicBoolean();
+        AtomicBoolean clustersChanged = new AtomicBoolean();
         outbound.tryEmitNext(Outbound.ready());
         Flux<Outbound> updates = updateDispatcher.updates(identity.tenantId())
                 .filter(vehicle -> registry.contains(connection,identity.tenantId(),
                         TelemetryLiveRepository.tileFor(vehicle.lat(), vehicle.lon(), viewportZoom.get())))
+                // Zoomed out, the client draws counts, so a vehicle update means new counts and not a delta.
+                .filter(vehicle -> {
+                    if (viewportZoom.get() >= properties.map().tileZoom()) return true;
+                    clustersChanged.set(true);
+                    return false;
+                })
                 .doOnNext(vehicle -> pending.compute(vehicle.vehicleId(), (id, previous) -> {
                     if (previous != null && previous.seq() > vehicle.seq()) return previous;
                     if (previous != null) meters.counter("map.websocket.updates.conflated").increment();
@@ -93,7 +102,8 @@ public class MapWebSocketHandler implements WebSocketHandler {
                     return vehicle;
                 }))
                 .thenMany(Flux.<Outbound>empty());
-        Flux<Outbound> flushes = Flux.interval(properties.map().flushInterval())
+        // Ticks a slow client cannot take are dropped; the next one sends the merged state.
+        Flux<Outbound> flushes = Flux.interval(properties.map().flushInterval()).onBackpressureDrop()
                 .filter(tick -> !snapshotInProgress.get() && !pending.isEmpty())
                 .map(tick -> {
                     io.micrometer.core.instrument.DistributionSummary.builder("map.websocket.queue.size")
@@ -102,7 +112,16 @@ public class MapWebSocketHandler implements WebSocketHandler {
                     meters.counter("map.websocket.flush.messages").increment();
                     return Outbound.delta(Math.max(0, viewportVersion.get()), batch);
                 });
-        Flux<WebSocketMessage> sending = outbound.asFlux().mergeWith(flushes).mergeWith(updates)
+        Flux<Outbound> clusterRefreshes = Flux.interval(CLUSTER_REFRESH_INTERVAL).onBackpressureDrop()
+                .filter(tick -> !snapshotInProgress.get() && viewportZoom.get() < properties.map().tileZoom()
+                        && clustersChanged.getAndSet(false))
+                .concatMap(tick -> {
+                    long version = viewportVersion.get();
+                    return live.clusterCounts(identity, Set.copyOf(tiles), viewportZoom.get())
+                            .filter(counts -> version == viewportVersion.get())
+                            .map(counts -> Outbound.clusters(version, counts));
+                });
+        Flux<WebSocketMessage> sending = outbound.asFlux().mergeWith(flushes).mergeWith(clusterRefreshes).mergeWith(updates)
                 .map(message -> session.textMessage(json.writeValueAsString(message)));
         Mono<Void> send = session.send(sending);
         Mono<Void> receive = inbound.concatMap(message -> process(session, identity,

@@ -10,7 +10,7 @@ import {
 import { queryKeys } from '@/shared/api/queryKeys'
 
 export function useDashboards() {
-  return useQuery({ queryKey: queryKeys.dashboards(), queryFn: () => getDashboards() })
+  return useQuery({ queryKey: queryKeys.dashboards(), queryFn: getDashboards })
 }
 
 export function useDashboard(id: string) {
@@ -47,8 +47,7 @@ export function useDeleteDashboard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => deleteDashboard(id),
-    onSuccess: async (_result, id) => {
-      queryClient.removeQueries({ queryKey: queryKeys.dashboard(id), exact: true })
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.dashboards() })
     },
   })

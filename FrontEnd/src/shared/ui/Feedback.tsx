@@ -1,56 +1,71 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, Check, Info, LoaderCircle, X } from 'lucide-react'
+import { AlertTriangle, Check, Info, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAuthStore } from '@/features/auth/store/authStore'
 import { ToastContext, type ToastItem } from '@/shared/ui/toastContext'
+
+const MAX_TOASTS = 3
+const toastIcons = { success: Check, error: AlertTriangle, info: Info }
+const toastPaint = { success: 'text-live', error: 'text-fault', info: 'text-charge' }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([])
   const nextId = useRef(0)
+  const dismiss = (id: number) => setItems((current) => current.filter((item) => item.id !== id))
   const toast = useCallback((item: Omit<ToastItem, 'id'>) => {
     const id = ++nextId.current
-    setItems((current) => [...current, { ...item, id }])
-    window.setTimeout(() => setItems((current) => current.filter((entry) => entry.id !== id)), 5000)
+    // An action and the live stream can both report the same change; say it once.
+    setItems((current) =>
+      current.some(
+        ({ title, description }) => title === item.title && description === item.description,
+      )
+        ? current
+        : [...current, { ...item, id }].slice(-MAX_TOASTS),
+    )
+    window.setTimeout(() => dismiss(id), 5000)
   }, [])
+
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state, previous) => {
+        if (previous.accessToken && !state.accessToken) setItems([])
+      }),
+    [],
+  )
 
   return (
     <ToastContext.Provider value={{ toast }}>
       {children}
       <div
-        className="fixed right-4 bottom-4 z-[100] grid w-[min(24rem,calc(100vw-2rem))] gap-2"
+        className="fixed right-4 bottom-20 z-[100] grid w-[min(24rem,calc(100vw-2rem))] gap-2 md:bottom-4"
         aria-live="polite"
         aria-relevant="additions"
       >
         {items.map((item) => {
-          const Icon =
-            item.kind === 'success' ? Check : item.kind === 'error' ? AlertTriangle : Info
-          const color =
-            item.kind === 'success'
-              ? 'text-emerald-300'
-              : item.kind === 'error'
-                ? 'text-destructive'
-                : 'text-primary'
+          const Icon = toastIcons[item.kind]
           return (
             <div
               key={item.id}
               role={item.kind === 'error' ? 'alert' : 'status'}
-              className="flex gap-3 rounded-xl border border-border bg-popover/95 p-4 text-popover-foreground shadow-2xl backdrop-blur-xl"
+              className="flex gap-3 rounded-lg border border-border bg-popover p-4 text-popover-foreground"
             >
-              <Icon className={`mt-0.5 size-4 shrink-0 ${color}`} aria-hidden="true" />
+              <Icon
+                className={`mt-0.5 size-4 shrink-0 ${toastPaint[item.kind]}`}
+                aria-hidden="true"
+              />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{item.title}</p>
+                <p className="text-[15px] leading-snug font-medium">{item.title}</p>
                 {item.description && (
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.description}</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">{item.description}</p>
                 )}
               </div>
               <button
                 type="button"
-                className="-mt-1 -mr-1 rounded-md p-1 text-muted-foreground hover:text-foreground"
+                className="-mt-1 -mr-1 grid size-7 place-items-center rounded-lg text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="Dismiss notification"
-                onClick={() =>
-                  setItems((current) => current.filter((entry) => entry.id !== item.id))
-                }
+                onClick={() => dismiss(item.id)}
               >
-                <X className="size-3.5" />
+                <X className="size-4" />
               </button>
             </div>
           )
@@ -60,52 +75,64 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+const connectionLabels = {
+  live: 'Live',
+  reconnecting: 'Reconnecting',
+  stale: 'Data may be stale',
+  standby: 'Waiting to connect',
+  connecting: 'Connecting',
+  authenticating: 'Connecting',
+  closed: 'Offline',
+}
+const connectionPaint = {
+  live: 'bg-live',
+  reconnecting: 'bg-lamp',
+  stale: 'bg-lamp',
+  standby: 'bg-muted-foreground',
+  connecting: 'bg-muted-foreground',
+  authenticating: 'bg-muted-foreground',
+  closed: 'bg-fault',
+}
+
 export function ConnectionBadge({
   status,
+  detail,
 }: {
-  status: 'live' | 'reconnecting' | 'stale' | 'standby' | 'connecting' | 'authenticating' | 'closed'
+  detail?: string
+  status: keyof typeof connectionLabels
 }) {
-  const labels = {
-    live: 'Live',
-    reconnecting: 'Reconnecting',
-    stale: 'Data may be stale',
-    standby: 'Live links coming soon',
-    connecting: 'Connecting',
-    authenticating: 'Authenticating',
-    closed: 'Offline',
-  }
-  const colors = {
-    live: 'bg-emerald-400',
-    reconnecting: 'bg-amber-300',
-    stale: 'bg-amber-500',
-    standby: 'bg-muted-foreground/70',
-    connecting: 'bg-sky-300',
-    authenticating: 'bg-sky-300',
-    closed: 'bg-muted-foreground/70',
-  }
   return (
     <div
-      className="inline-flex items-center gap-2 rounded-full border border-border bg-card/75 px-3 py-1.5 text-[11px] font-medium text-muted-foreground"
+      className="inline-flex items-center gap-2 text-[13px] font-medium whitespace-nowrap text-muted-foreground"
       role="status"
+      title={detail}
     >
-      <span
-        className={`size-1.5 rounded-full ${colors[status]} ${status === 'live' ? 'shadow-[0_0_10px_currentColor]' : ''}`}
-        aria-hidden="true"
-      />
-      <span>{labels[status]}</span>
+      <span className={`size-2 rounded-full ${connectionPaint[status]}`} aria-hidden="true" />
+      <span>{connectionLabels[status]}</span>
+      {detail && <span className="sr-only">{detail}</span>}
+    </div>
+  )
+}
+
+/** Stands in for a list while it loads. */
+export function RowsSkeleton({ rows = 4, label = 'Loading' }: { rows?: number; label?: string }) {
+  return (
+    <div className="motion-safe:animate-pulse" aria-label={label} aria-busy="true">
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="border-b border-border py-4">
+          <div className="h-4 w-2/5 rounded-sm bg-card" />
+          <div className="mt-2 h-3 w-1/4 rounded-sm bg-card" />
+        </div>
+      ))}
     </div>
   )
 }
 
 export function PageSkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="animate-pulse space-y-4" aria-label="Loading content" aria-busy="true">
-      <div className="h-7 w-52 rounded-lg bg-muted" />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: rows }, (_, index) => (
-          <div key={index} className="h-36 rounded-2xl border border-border bg-card" />
-        ))}
-      </div>
+    <div aria-label="Loading page" aria-busy="true">
+      <div className="mb-8 h-8 w-64 max-w-full rounded-sm bg-card motion-safe:animate-pulse" />
+      <RowsSkeleton rows={rows} />
     </div>
   )
 }
@@ -120,15 +147,10 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="grid min-h-56 place-items-center rounded-2xl border border-dashed border-border bg-card/40 p-8 text-center">
-      <div className="max-w-sm">
-        <div className="mx-auto grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
-          <Info className="size-5" />
-        </div>
-        <h2 className="mt-4 text-sm font-semibold">{title}</h2>
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">{description}</p>
-        {action && <div className="mt-5">{action}</div>}
-      </div>
+    <div className="py-8">
+      <h3 className="text-[15px] font-medium">{title}</h3>
+      <p className="mt-1 max-w-prose text-[15px] text-muted-foreground">{description}</p>
+      {action && <div className="mt-4">{action}</div>}
     </div>
   )
 }
@@ -143,21 +165,16 @@ export function ErrorState({
   onRetry?: () => void
 }) {
   return (
-    <div
-      className="rounded-2xl border border-destructive/20 bg-destructive/[0.04] p-5"
-      role="alert"
-    >
-      <div className="flex gap-3">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div>
-          <h2 className="text-sm font-semibold">{title}</h2>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
-          {onRetry && (
-            <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}>
-              Try again
-            </Button>
-          )}
-        </div>
+    <div className="flex gap-3 py-4" role="alert">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-fault" aria-hidden="true" />
+      <div>
+        <h3 className="text-[15px] leading-snug font-medium">{title}</h3>
+        <p className="mt-1 text-[15px] text-muted-foreground">{description}</p>
+        {onRetry && (
+          <Button variant="outline" className="mt-3" onClick={onRetry}>
+            Try again
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -168,7 +185,9 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Continue',
-  confirmDisabled = false,
+  destructive = false,
+  busy = false,
+  error,
   onConfirm,
   onCancel,
 }: {
@@ -176,7 +195,10 @@ export function ConfirmDialog({
   title: string
   description: string
   confirmLabel?: string
-  confirmDisabled?: boolean
+  destructive?: boolean
+  /** The action is running, so the dialog can neither repeat nor abandon it. */
+  busy?: boolean
+  error?: string
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -191,31 +213,32 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={dialogRef}
+      aria-label={title}
       onCancel={(event) => {
         event.preventDefault()
-        onCancel()
+        if (!busy) onCancel()
       }}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/65 backdrop:backdrop-blur-sm"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-6 text-popover-foreground backdrop:bg-black/65"
     >
-      <div className="p-6">
-        <div className="grid size-10 place-items-center rounded-xl bg-amber-300/10 text-amber-300">
-          <AlertTriangle className="size-5" />
-        </div>
-        <h2 className="mt-4 text-lg font-semibold">{title}</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">{description}</p>
-        <div className="mt-6 flex justify-end gap-2">
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button onClick={onConfirm} disabled={confirmDisabled}>
-            {confirmLabel}
-          </Button>
-        </div>
+      <h2 className="text-lg leading-tight font-semibold">{title}</h2>
+      <p className="mt-2 text-[15px] leading-normal text-muted-foreground">{description}</p>
+      {error && (
+        <p role="alert" className="mt-3 text-[15px] text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="mt-6 flex justify-end gap-3">
+        <Button variant="outline" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant={destructive ? 'destructive' : 'default'}
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          {confirmLabel}
+        </Button>
       </div>
     </dialog>
   )
-}
-
-export function LoadingMark() {
-  return <LoaderCircle className="size-4 animate-spin" aria-label="Loading" />
 }

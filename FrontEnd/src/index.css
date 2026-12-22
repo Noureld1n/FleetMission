@@ -1,13 +1,18 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-@import '@fontsource-variable/geist';
+@import '@fontsource-variable/schibsted-grotesk';
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: 'Geist Variable', sans-serif;
+  --color-lamp: var(--lamp);
+  --color-live: var(--live);
+  --color-fault: var(--fault);
+  --color-critical: var(--critical);
+  --color-charge: var(--charge);
+  --font-sans: 'Schibsted Grotesk Variable', 'Segoe UI', sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -72,7 +77,7 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
+  --radius: 0.375rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -84,37 +89,43 @@
 }
 
 .dark {
-  --background: oklch(0.15 0.025 260);
-  --foreground: oklch(0.96 0.01 250);
-  --card: oklch(0.2 0.03 260);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.22 0.03 260);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.78 0.14 205);
-  --primary-foreground: oklch(0.18 0.03 255);
-  --secondary: oklch(0.26 0.035 260);
-  --secondary-foreground: oklch(0.94 0.01 250);
-  --muted: oklch(0.24 0.03 260);
-  --muted-foreground: oklch(0.72 0.025 250);
-  --accent: oklch(0.3 0.055 220);
-  --accent-foreground: oklch(0.94 0.02 220);
-  --destructive: oklch(0.68 0.19 25);
-  --border: oklch(0.38 0.03 260 / 65%);
-  --input: oklch(0.34 0.03 260 / 78%);
-  --ring: oklch(0.78 0.14 205);
-  --chart-1: oklch(0.78 0.14 205);
-  --chart-2: oklch(0.74 0.14 150);
-  --chart-3: oklch(0.78 0.14 80);
-  --chart-4: oklch(0.7 0.16 30);
-  --chart-5: oklch(0.72 0.13 300);
-  --sidebar: oklch(0.18 0.03 260);
-  --sidebar-foreground: oklch(0.95 0.01 250);
-  --sidebar-primary: oklch(0.78 0.14 205);
-  --sidebar-primary-foreground: oklch(0.18 0.03 255);
-  --sidebar-accent: oklch(0.27 0.045 250);
-  --sidebar-accent-foreground: oklch(0.95 0.02 235);
-  --sidebar-border: oklch(0.38 0.03 260 / 65%);
-  --sidebar-ring: oklch(0.78 0.14 205);
+  /* Cairo at night: asphalt ground, sodium-lamp streets, vehicles as the brightest marks. */
+  --background: #15191b;
+  --foreground: #eceeec;
+  --card: #1c2224;
+  --card-foreground: #eceeec;
+  --popover: #23292c;
+  --popover-foreground: #eceeec;
+  --primary: #f2e6d0;
+  --primary-foreground: #1c1a16;
+  --secondary: #283033;
+  --secondary-foreground: #eceeec;
+  --muted: #283033;
+  --muted-foreground: #9fabac;
+  --accent: #283033;
+  --accent-foreground: #eceeec;
+  --destructive: #f5826f;
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 20%);
+  --ring: #f2e6d0;
+  --lamp: #f0b45f;
+  --live: #7fdba6;
+  --charge: #82bdf0;
+  --fault: #f5826f;
+  --critical: #f5826f;
+  --chart-1: #f0b45f;
+  --chart-2: #7fdba6;
+  --chart-3: #82bdf0;
+  --chart-4: #f5826f;
+  --chart-5: #b9c2c3;
+  --sidebar: #15191b;
+  --sidebar-foreground: #eceeec;
+  --sidebar-primary: #f2e6d0;
+  --sidebar-primary-foreground: #1c1a16;
+  --sidebar-accent: #283033;
+  --sidebar-accent-foreground: #eceeec;
+  --sidebar-border: rgb(255 255 255 / 10%);
+  --sidebar-ring: #f2e6d0;
 }
 
 @layer base {
@@ -127,4 +138,39 @@
   html {
     @apply font-sans;
   }
+}
+
+/* Night map chrome */
+.night-map .maplibregl-ctrl-group {
+  background: var(--popover);
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+.night-map .maplibregl-ctrl-group button + button {
+  border-top-color: var(--border);
+}
+.night-map .maplibregl-ctrl-icon {
+  filter: invert(0.85);
+}
+.night-map .maplibregl-ctrl-attrib.maplibregl-ctrl {
+  background: rgb(21 25 27 / 75%);
+  color: var(--muted-foreground);
+}
+.night-map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+.night-map .maplibregl-ctrl-attrib-button {
+  filter: invert(0.8);
+}
+.night-map .maplibregl-popup-content {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font: 500 13px/1.4 var(--font-sans);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
+}
+.night-map .maplibregl-popup-tip {
+  border-top-color: var(--popover);
+  border-bottom-color: var(--popover);
 }

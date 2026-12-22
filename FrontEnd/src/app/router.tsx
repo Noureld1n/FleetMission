@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import { AppShell } from '@/app/AppShell'
 import { RequireAuth } from '@/app/RouteGuards'
-import { UnauthorizedRedirect } from '@/app/providers'
 import { LoginPage } from '@/features/auth/components/LoginPage'
 import { AlertListPage } from '@/features/alerts/components/AlertListPage'
 import { DashboardListPage } from '@/features/dashboards/components/DashboardListPage'
@@ -21,17 +20,19 @@ const DashboardDetailPage = lazy(() =>
 
 function NotFoundPage() {
   return (
-    <main className="grid min-h-svh place-items-center bg-background p-6 text-center text-foreground">
+    <main className="grid min-h-svh place-items-center p-6">
       <div>
-        <p className="text-xs font-semibold tracking-[0.18em] text-primary uppercase">
-          404 · Route not found
+        <h1 className="text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em]">
+          There is no page here
+        </h1>
+        <p className="mt-2 text-[15px] text-muted-foreground">
+          The address may be mistyped, or the page has moved.
         </p>
-        <h1 className="mt-3 text-3xl font-semibold">This mission path is unavailable</h1>
         <Link
           to="/dashboards"
-          className="mt-5 inline-block text-sm text-primary underline-offset-4 hover:underline"
+          className="mt-4 inline-block text-[15px] underline underline-offset-4"
         >
-          Return to operations
+          Go to the overview
         </Link>
       </div>
     </main>
@@ -40,47 +41,44 @@ function NotFoundPage() {
 
 export function AppRouter() {
   return (
-    <>
-      <UnauthorizedRedirect />
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route element={<RequireAuth />}>
-          <Route element={<RealtimeSession />}>
-            <Route element={<AppShell />}>
-              <Route index element={<Navigate to="/dashboards" replace />} />
-              <Route path="dashboards" element={<DashboardListPage />} />
-              <Route
-                path="dashboards/:id"
-                element={
-                  <Suspense fallback={<PageSkeleton rows={2} />}>
-                    <DashboardDetailPage />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="map"
-                element={
-                  <Suspense fallback={<PageSkeleton />}>
-                    <MapRoute />
-                  </Suspense>
-                }
-              />
-              <Route path="vehicles" element={<VehicleListPage />} />
-              <Route path="districts" element={<DistrictsPage />} />
-              <Route
-                path="vehicles/:id"
-                element={
-                  <Suspense fallback={<PageSkeleton rows={2} />}>
-                    <VehicleDetailRoute />
-                  </Suspense>
-                }
-              />
-              <Route path="alerts" element={<AlertListPage />} />
-            </Route>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<RealtimeSession />}>
+          <Route element={<AppShell />}>
+            <Route index element={<Navigate to="/dashboards" replace />} />
+            <Route path="dashboards" element={<DashboardListPage />} />
+            <Route
+              path="dashboards/:id"
+              element={
+                <Suspense fallback={<PageSkeleton rows={2} />}>
+                  <DashboardDetailPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="map"
+              element={
+                <Suspense fallback={<PageSkeleton />}>
+                  <MapRoute />
+                </Suspense>
+              }
+            />
+            <Route path="vehicles" element={<VehicleListPage />} />
+            <Route path="districts" element={<DistrictsPage />} />
+            <Route
+              path="vehicles/:id"
+              element={
+                <Suspense fallback={<PageSkeleton rows={2} />}>
+                  <VehicleDetailRoute />
+                </Suspense>
+              }
+            />
+            <Route path="alerts" element={<AlertListPage />} />
           </Route>
         </Route>
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </>
+      </Route>
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   )
 }

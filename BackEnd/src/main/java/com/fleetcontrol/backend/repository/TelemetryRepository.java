@@ -46,6 +46,16 @@ public class TelemetryRepository {
                 r.get("battery_pct",Short.class).intValue(),r.get("status",String.class))).all();
     }
 
+    /** Last stored reading per vehicle, one index lookup each. Vehicles without telemetry are left out. */
+    public Flux<TelemetryVehicle> lastReadings(UUID tenantId,List<UUID> vehicleIds) {
+        if(vehicleIds.isEmpty()) return Flux.empty();
+        return db.sql("SELECT t.* FROM public.vehicles v CROSS JOIN LATERAL (SELECT vehicle_id,ts,seq,lat,lon,heading_deg,speed_kmh,battery_pct,status "+
+                        "FROM public.telemetry WHERE tenant_id=v.tenant_id AND vehicle_id=v.id ORDER BY ts DESC LIMIT 1) t WHERE v.tenant_id=:tenant AND v.id IN (:ids)")
+                .bind("tenant",tenantId).bind("ids",vehicleIds).map((r,m)->new TelemetryVehicle(r.get("vehicle_id",UUID.class),r.get("ts",OffsetDateTime.class).toInstant(),r.get("seq",Long.class),
+                        r.get("lat",Double.class),r.get("lon",Double.class),r.get("heading_deg",Float.class),r.get("speed_kmh",Float.class),
+                        r.get("battery_pct",Short.class).intValue(),r.get("status",String.class))).all();
+    }
+
     /** One multi-row insert per group, with idempotent (vehicle_id, ts) conflict handling. */
     public Mono<Long> persistBatch(UUID tenantId,List<TelemetryBatchRequest.TelemetryEvent> events,List<Long> sequences) {
         if(events.isEmpty()) return Mono.just(0L);

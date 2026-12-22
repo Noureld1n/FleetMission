@@ -105,7 +105,7 @@ public class EventStreamService {
         Instant now=clock.instant();
         OffsetDateTime from=now.minus(Duration.ofMinutes(2)).atOffset(ZoneOffset.UTC);
         OffsetDateTime to=now.atOffset(ZoneOffset.UTC);
-        return transactions.inTenantTransaction(()->repository.fleetHistory(from,to,3).next()) // Changed .last() to .next()
+        return transactions.inTenantTransaction(()->repository.fleetHistory(from,to,3).takeLast(1).next()) // buckets arrive oldest first
                 .contextWrite(Context.of(TenantIdentity.class,identity))
                 .map(DomainMapper::toFleetMetricsPoint)
                 .map(point->ServerSentEvent.<Object>builder(point).event("fleet.metrics").build());

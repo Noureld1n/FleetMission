@@ -7,6 +7,7 @@ import com.fleetcontrol.backend.exception.ApiException;
 import com.fleetcontrol.backend.mapper.DomainMapper;
 import com.fleetcontrol.backend.model.*;
 import com.fleetcontrol.backend.repository.DomainRepository;
+import com.fleetcontrol.backend.repository.TelemetryRepository;
 import com.fleetcontrol.backend.security.TenantIdentity;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -14,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,17 +28,19 @@ import java.util.function.Function;
 public class DomainService {
     private static final Logger log=LoggerFactory.getLogger(DomainService.class);
     private final DomainRepository repository;
+    private final TelemetryRepository telemetry;
     private final TenantTransaction transactions;
     private final ReactiveStringRedisTemplate redis;
     private final Clock clock;
-    public DomainService(DomainRepository repository,TenantTransaction transactions,ReactiveStringRedisTemplate redis,Clock clock) {
-        this.repository=repository; this.transactions=transactions; this.redis=redis; this.clock=clock;
+    public DomainService(DomainRepository repository,TelemetryRepository telemetry,TenantTransaction transactions,ReactiveStringRedisTemplate redis,Clock clock) {
+        this.repository=repository; this.telemetry=telemetry; this.transactions=transactions; this.redis=redis; this.clock=clock;
     }
 
     public Mono<MeResponse> me() { return DomainSupport.identity().flatMap(id->inTransaction(()->repository.me(id.subjectId()).switchIfEmpty(notFound("USER_NOT_FOUND","Current user was not found.")))); }
     public Mono<PageResponse<VehicleResponse>> vehicles(String status,String district,String cursor,int limit) {
         String s=DomainSupport.enumValue(VehicleStatus.class,status,"VEHICLE_STATUS"); UUID d=uuid(district,"district"); UUID c=DomainSupport.cursor(cursor); int n=DomainSupport.limit(limit);
-        return inTransaction(()->repository.vehicles(s,d,c,n+1).collectList().map(rows->page(rows,n,VehicleResponse::id)));
+        return DomainSupport.identity().flatMap(identity->inTransaction(()->repository.vehicles(s,d,c,n+1).collectList().map(rows->page(rows,n,VehicleResponse::id)))
+                .flatMap(page->withLatestState(identity,page.items()).map(items->new PageResponse<>(items,page.nextCursor()))));
     }
     public Mono<FleetSummaryResponse> fleetSummary() {
         return inTransaction(repository::fleetSummary);
@@ -44,9 +48,24 @@ public class DomainService {
     public Mono<VehicleResponse> vehicle(UUID id) {
         return DomainSupport.identity().flatMap(identity->inTransaction(()->repository.vehicle(id)
                 .switchIfEmpty(notFound("VEHICLE_NOT_FOUND","Vehicle was not found.")))
+                .flatMap(vehicle->withLatestState(identity,List.of(vehicle)).map(List::getFirst)));
+    }
+    /** Live state from Redis, or the last stored reading for vehicles Redis does not hold. */
+    private Mono<List<VehicleResponse>> withLatestState(TenantIdentity identity,List<VehicleResponse> vehicles) {
+        return Flux.fromIterable(vehicles)
                 .flatMap(vehicle->redis.<String,String>opsForHash().entries(vehicleKey(vehicle.id(),identity.tenantId())).collectMap(Map.Entry::getKey,Map.Entry::getValue)
-                        .map(state->{state.remove("ts_epoch_ms");return new VehicleResponse(vehicle.id(),vehicle.externalRef(),vehicle.kind(),vehicle.homeDistrictId(),vehicle.status(),vehicle.createdAt(),vehicle.retiredAt(),state.isEmpty()?null:Map.copyOf(state));})
-                        .defaultIfEmpty(vehicle)));
+                        .filter(state->!state.isEmpty())
+                        .map(state->{state.remove("ts_epoch_ms");return Map.entry(vehicle.id(),Map.<String,Object>copyOf(state));}),16)
+                .collectMap(Map.Entry::getKey,Map.Entry::getValue)
+                .onErrorResume(error->{log.warn("Live state is unavailable; using stored telemetry",error);return Mono.just(new HashMap<>());})
+                .flatMap(states->{
+                    List<UUID> missing=vehicles.stream().map(VehicleResponse::id).filter(id->!states.containsKey(id)).toList();
+                    if(missing.isEmpty())return Mono.just(states);
+                    return inTransaction(()->telemetry.lastReadings(identity.tenantId(),missing).collectList())
+                            .map(readings->{readings.forEach(reading->states.put(reading.vehicleId(),DomainMapper.toLatestState(reading)));return states;});
+                })
+                .map(states->vehicles.stream().map(vehicle->new VehicleResponse(vehicle.id(),vehicle.externalRef(),vehicle.kind(),vehicle.homeDistrictId(),
+                        vehicle.status(),vehicle.createdAt(),vehicle.retiredAt(),states.get(vehicle.id()))).toList());
     }
     public Mono<VehicleHistoryResponse> vehicleHistory(UUID vehicleId,Instant from,Instant to) {
         TimeRange range=timeRange(from,to);
@@ -98,7 +117,7 @@ public class DomainService {
     }
     public Mono<PageResponse<DashboardResponse>> dashboards(String cursor,int limit) {
         UUID c=DomainSupport.cursor(cursor); int n=DomainSupport.limit(limit);
-        return DomainSupport.identity().flatMap(id->inTransaction(()->repository.dashboards(id.subjectId(),c,n+1).collectList().map(rows->page(rows,n,DashboardResponse::id))));
+        return DomainSupport.identity().flatMap(id->inTransaction(()->repository.dashboards(id.subjectId(),c,n+1).collectList().flatMap(repository::withWidgets).map(rows->page(rows,n,DashboardResponse::id))));
     }
     public Mono<DashboardResponse> dashboard(UUID id) {
         return DomainSupport.identity().flatMap(user->inTransaction(()->repository.dashboard(id,user.subjectId())

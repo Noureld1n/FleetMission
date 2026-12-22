@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   createDistrict,
   getAllVehicles,
-  getDistrictVehicles,
   getDistricts,
   getFleetMetrics,
   getFleetSummary,
@@ -10,28 +9,29 @@ import {
   restoreVehicleActive,
   getVehicleHistory,
   getVehicles,
-  type DateRange,
   type VehicleFilters,
   type CreateDistrictRequest,
 } from '@/features/fleet/api/fleetApi'
 import { queryKeys } from '@/shared/api/queryKeys'
 
-export function useVehicles(filters: VehicleFilters) {
-  return useQuery({ queryKey: queryKeys.vehicles(filters), queryFn: () => getVehicles(filters) })
-}
+const LIVE_REFRESH_MS = 15_000
+const LARGE_FLEET = 500
 
-export function useDistrictVehicles(districtId: string | null) {
+export function useVehicles(filters: VehicleFilters) {
   return useQuery({
-    queryKey: queryKeys.districtVehicles(districtId ?? ''),
-    queryFn: () => getDistrictVehicles(districtId as string),
-    enabled: Boolean(districtId),
+    queryKey: queryKeys.vehicles(filters),
+    queryFn: () => getVehicles(filters),
+    refetchInterval: LIVE_REFRESH_MS * 2,
   })
 }
 
+/** Every vehicle with its last reading. Large fleets take many requests, so they refresh less. */
 export function useVehicleKinds() {
   return useQuery({
     queryKey: queryKeys.vehicleKinds(),
     queryFn: getAllVehicles,
+    refetchInterval: ({ state }) =>
+      (state.data?.length ?? 0) > LARGE_FLEET ? LIVE_REFRESH_MS * 8 : LIVE_REFRESH_MS,
   })
 }
 
@@ -40,30 +40,47 @@ export function useVehicle(id: string) {
     queryKey: queryKeys.vehicle(id),
     queryFn: () => getVehicle(id),
     enabled: Boolean(id),
+    refetchInterval: LIVE_REFRESH_MS,
   })
 }
 
-export function useVehicleHistory(id: string, range: DateRange) {
+export function useVehicleHistory(id: string, days: number) {
   return useQuery({
-    queryKey: queryKeys.vehicleHistory(id, range.from, range.to),
-    queryFn: () => getVehicleHistory(id, range),
+    queryKey: queryKeys.vehicleHistory(id, days),
+    queryFn: () => getVehicleHistory(id, days),
     enabled: Boolean(id),
+    refetchInterval: 60_000,
   })
 }
 
 export function useDistricts() {
-  return useQuery({ queryKey: queryKeys.districts(), queryFn: () => getDistricts() })
+  return useQuery({ queryKey: queryKeys.districts(), queryFn: getDistricts })
 }
 
-export function useFleetMetrics(range: DateRange) {
-  return useQuery({
-    queryKey: queryKeys.fleetMetrics(range.from, range.to),
-    queryFn: () => getFleetMetrics(range),
-  })
+/** Battery history for the last 24 hours. */
+export function useFleetMetrics() {
+  return useQuery({ queryKey: queryKeys.fleetMetrics(), queryFn: getFleetMetrics })
 }
 
 export function useFleetSummary() {
-  return useQuery({ queryKey: queryKeys.fleetSummary(), queryFn: getFleetSummary })
+  return useQuery({
+    queryKey: queryKeys.fleetSummary(),
+    queryFn: getFleetSummary,
+    refetchInterval: LIVE_REFRESH_MS * 2,
+  })
+}
+
+/** Everything that shows a vehicle's status, for actions that change it. */
+export function invalidateFleetStatus(client: QueryClient) {
+  return Promise.all(
+    [
+      queryKeys.alerts(),
+      queryKeys.fleetSummary(),
+      queryKeys.vehicleKinds(),
+      ['vehicles'],
+      ['vehicle'],
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  )
 }
 
 export function useCreateDistrict() {
@@ -78,13 +95,6 @@ export function useRestoreVehicleActive() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: restoreVehicleActive,
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.fleetSummary() }),
-        queryClient.invalidateQueries({ queryKey: ['vehicles'] }),
-        queryClient.invalidateQueries({ queryKey: ['district-vehicles'] }),
-      ])
-    },
+    onSuccess: () => invalidateFleetStatus(queryClient),
   })
 }

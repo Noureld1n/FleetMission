@@ -1,4 +1,5 @@
 import { apiRequest } from '@/shared/api/http'
+import { getAllPages } from '@/shared/api/pages'
 import {
   pageResponseSchema,
   DashboardRequestSchema,
@@ -20,12 +21,12 @@ export type DashboardRequest = {
   }>
 }
 
-export function getDashboards(
-  cursor?: string,
-): Promise<{ items: DashboardResponse[]; nextCursor: string | null }> {
-  const params = new URLSearchParams({ limit: '50' })
-  if (cursor) params.set('cursor', cursor)
-  return apiRequest(`/dashboards?${params}`, pageResponseSchema(DashboardResponseSchema))
+export function getDashboards(): Promise<DashboardResponse[]> {
+  return getAllPages((cursor) => {
+    const params = new URLSearchParams({ limit: '50' })
+    if (cursor) params.set('cursor', cursor)
+    return apiRequest(`/dashboards?${params}`, pageResponseSchema(DashboardResponseSchema))
+  })
 }
 
 export function getDashboard(id: string): Promise<DashboardResponse> {

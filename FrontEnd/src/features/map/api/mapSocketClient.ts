@@ -24,7 +24,7 @@ function socketUrl() {
 type RawViewport = Omit<MapViewport, 'viewportVersion'>
 
 /**
- * MapLibre bounds are unwrapped: longitudes exceed Â±180 when zoomed out or panned across the
+ * MapLibre bounds are unwrapped: longitudes exceed ±180 when zoomed out or panned across the
  * antimeridian, which the viewport schema (and backend) reject. Wrap into [-180, 180]; a
  * west > east result is a valid antimeridian-crossing span for the backend tile math.
  */
@@ -44,9 +44,11 @@ function normalizeViewport(viewport: RawViewport): RawViewport {
   }
 }
 
+/** Vehicles that drive out of view stop sending updates, so the view is asked for again. */
+const VIEW_REFRESH_MS = 30_000
+
 function unauthorized() {
-  useAuthStore.getState().clearSession()
-  window.dispatchEvent(new Event('fleet:unauthorized'))
+  useAuthStore.getState().clearSession('expired')
 }
 
 export class MapSocketClient {
@@ -57,6 +59,7 @@ export class MapSocketClient {
   private authTimer: number | undefined
   private heartbeatTimer: number | undefined
   private staleTimer: number | undefined
+  private refreshTimer: number | undefined
   private attempt = 0
   private ready = false
   private readonly token: string
@@ -73,10 +76,9 @@ export class MapSocketClient {
   stop() {
     this.stopped = true
     window.clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     window.clearTimeout(this.viewportTimer)
-    window.clearTimeout(this.authTimer)
-    window.clearTimeout(this.heartbeatTimer)
-    window.clearTimeout(this.staleTimer)
+    this.clearConnectionTimers()
     const socket = this.socket
     if (socket?.readyState === WebSocket.CONNECTING) {
       // Closing a CONNECTING socket logs a browser warning (common under React StrictMode's
@@ -121,7 +123,7 @@ export class MapSocketClient {
       socket.send(JSON.stringify(auth))
       this.armHeartbeat()
       this.authTimer = window.setTimeout(
-        () => socket.close(1008, 'Map authentication timed out'),
+        () => this.dropConnection(socket, 'Map authentication timed out'),
         12_000,
       )
     }
@@ -144,13 +146,11 @@ export class MapSocketClient {
       if (message.type === 'pong') return
       if (message.type === 'ready') {
         window.clearTimeout(this.authTimer)
-        window.clearTimeout(this.heartbeatTimer)
-        window.clearTimeout(this.staleTimer)
         this.attempt = 0
         this.ready = true
         useRealtimeStore.getState().setMapStatus('live')
         window.setTimeout(() => this.sendCurrentViewport(), 50)
-        this.armHeartbeat()
+        this.refreshTimer = window.setInterval(() => this.sendCurrentViewport(), VIEW_REFRESH_MS)
         return
       }
       if (message.type === 'error') {
@@ -167,10 +167,10 @@ export class MapSocketClient {
       if (!this.stopped) useRealtimeStore.getState().setMapStatus('reconnecting')
     }
     socket.onclose = (event) => {
+      if (this.stopped || this.socket !== socket) return
       this.ready = false
-      if (this.socket === socket) this.socket = null
-      window.clearTimeout(this.authTimer)
-      if (this.stopped) return
+      this.socket = null
+      this.clearConnectionTimers()
       if (event.code === 1008) {
         unauthorized()
         this.stop()
@@ -187,6 +187,26 @@ export class MapSocketClient {
     const viewport = { ...state.viewport, viewportVersion: state.viewportVersion }
     const parsed = MapClientMessageSchema.safeParse({ type: 'viewport', viewport })
     if (parsed.success) socket.send(JSON.stringify(parsed.data))
+  }
+
+  private clearConnectionTimers() {
+    window.clearTimeout(this.authTimer)
+    window.clearTimeout(this.heartbeatTimer)
+    window.clearTimeout(this.staleTimer)
+    window.clearInterval(this.refreshTimer)
+  }
+
+  /**
+   * Abandons a silent connection and retries at once instead of waiting for its close event, which a
+   * dead network can hold back for minutes. Browsers only let a page close with 1000 or 3000-4999.
+   */
+  private dropConnection(socket: WebSocket, reason: string) {
+    if (this.stopped || this.socket !== socket) return
+    this.socket = null
+    this.ready = false
+    this.clearConnectionTimers()
+    socket.close(4000, reason)
+    this.scheduleRetry()
   }
 
   private scheduleRetry() {
@@ -213,9 +233,8 @@ export class MapSocketClient {
       }
     }, 20_000)
     this.staleTimer = window.setTimeout(() => {
-      if (this.stopped) return
-      useRealtimeStore.getState().setMapStatus('stale')
-      this.socket?.close(1001, 'Map heartbeat timed out')
+      if (this.stopped || !this.socket) return
+      this.dropConnection(this.socket, 'Map heartbeat timed out')
     }, 45_000)
   }
 }

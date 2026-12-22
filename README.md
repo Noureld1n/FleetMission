@@ -4,7 +4,7 @@ A real-time, multi-tenant operations dashboard for a fleet of vehicles. Operator
 
 The project is built to show backend depth (a fully reactive pipeline, database-enforced tenant isolation, viewport-filtered streaming) and frontend polish (a GPU-rendered map, streaming charts, a draggable dashboard grid).
 
-> **Status:** working end to end. Map integrity adjustments are still in progress (see [Known limitations](#known-limitations)).
+> **Status:** working end to end. See [Known limitations](#known-limitations).
 
 ## Features
 
@@ -46,7 +46,7 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 | Data | PostgreSQL with TimescaleDB and PostGIS, Redis |
 | Frontend | React, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, React Router |
 | Map and charts | MapLibre GL JS, uPlot, react-grid-layout |
-| Testing | JUnit with Testcontainers (backend) |
+| Testing | JUnit with Testcontainers (backend), Vitest (frontend) |
 
 ## Repository layout
 
@@ -84,6 +84,7 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 │       │   │   │   ├── MapUpdateDispatcher.java      Delivers live updates to subscribed connections
 │       │   │   │   ├── EventStreamService.java       Builds the SSE event flow
 │       │   │   │   ├── ScenarioService.java          Outage scenario logic
+│       │   │   │   ├── VehicleStatusService.java     Restores a faulted vehicle and resolves its outage alert
 │       │   │   │   └── TenantTransaction.java        Runs work in a transaction that sets the tenant first
 │       │   │   ├── repository/             Data access
 │       │   │   │   ├── DomainRepository.java         Fleet data, alerts, dashboards (PostgreSQL)
@@ -119,7 +120,8 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 │       │           ├── V8  Demo tenants
 │       │           ├── V9  Verify row-level security coverage
 │       │           ├── V10 Alert change timestamps
-│       │           └── V11 Scenario commands and district alert deduplication
+│       │           ├── V11 Scenario commands and district alert deduplication
+│       │           └── V12 Lets the runtime role read tenant names (needed by /api/me)
 │       └── test/java/com/fleetcontrol/backend/   Application test and Testcontainers configuration
 │
 ├── DataBase/                               SQL run outside the application
@@ -138,23 +140,24 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
     └── src/
         ├── main.tsx, App.tsx, index.css    Entry point and global styles
         ├── app/                            Application shell
-        │   ├── AppShell.tsx                Sidebar, top bar, connection indicator
+        │   ├── AppShell.tsx                Top bar, phone tab bar, connection indicator
         │   ├── router.tsx                  Route table
-        │   ├── RouteGuards.tsx             Sign-in and role checks for routes
+        │   ├── RouteGuards.tsx             Sign-in check for routes
         │   ├── providers.tsx               Query client, toasts, realtime session
         │   └── queryClient.ts              TanStack Query defaults
         ├── features/                       One folder per feature (api, components, hooks, store)
         │   ├── auth/                       Login page, auth store, login and current-user calls
-        │   ├── dashboards/                 Dashboard list and detail pages, widgets, map widget, dashboard queries and mutations
+        │   ├── dashboards/                 Overview and dashboard detail pages, widgets, dashboard queries and mutations
         │   ├── fleet/                      Vehicle list and detail, districts page, fleet queries
-        │   ├── alerts/                     Alert queries and actions
+        │   ├── alerts/                     Alerts page, compact alert rows, alert queries and actions
         │   ├── metrics/                    Streaming fleet chart (uPlot)
-        │   ├── map/                        Live map route, WebSocket client, map store, basemap helpers
+        │   ├── map/                        Live map route, the shared NightMap component, WebSocket client, map store, map styling
         │   └── realtime/                   SSE client, connection-status store, map socket context, session that owns both connections
         ├── shared/
-        │   ├── api/                        HTTP client (token, error mapping) and query keys
+        │   ├── api/                        HTTP client (token, error mapping), paging helper, and query keys
+        │   ├── lib/format.ts              Dates, durations, and plurals
         │   ├── types/contracts.ts          zod schemas mirroring the backend responses and messages
-        │   └── ui/                         Loading, empty and error states, toast helpers
+        │   └── ui/                         Loading, empty and error states, toasts, page heading, status dot, form styles, pager
         ├── components/ui/                  shadcn/ui components
         └── lib/utils.ts                    Small shared helpers
 ```
@@ -285,6 +288,7 @@ cd BackEnd
 # Frontend
 cd FrontEnd
 npm run lint
+npm test
 npm run build
 ```
 
@@ -300,9 +304,10 @@ npm run build
 
 ## Known limitations
 
-- **Map integrity.** Adjustments to how the map reconciles vehicle updates are still in progress.
+- **Map after a Redis restart.** Live positions are held in Redis only. After a restart the map shows the last stored positions until vehicles report again.
+- **District outage alerts.** Restoring a vehicle resolves its own alert; the alert for the whole district stays open until an operator resolves it.
 - **Telemetry source.** Live data comes from clients posting to the ingestion endpoint; no simulator is included in this repository.
-- **Frontend tests.** The test folder is scaffolded but does not contain tests yet.
+- **Browser tests.** The frontend has unit tests only; `npm run test:e2e` has no Playwright tests to run yet.
 
 ## Troubleshooting
 

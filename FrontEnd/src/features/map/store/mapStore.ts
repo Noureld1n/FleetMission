@@ -47,7 +47,8 @@ export const useMapStore = create<MapState>((set, get) => ({
       })
       return true
     }
-    if (message.type !== 'snapshot' && message.type !== 'delta') return false
+    // Zoomed out the map shows counts; a late vehicle update must not wipe them.
+    if (message.type === 'delta' && state.dataMode === 'clusters') return false
     const incoming = Object.fromEntries(
       message.vehicles.map((vehicle) => [vehicle.vehicleId, vehicle]),
     )
@@ -56,14 +57,9 @@ export const useMapStore = create<MapState>((set, get) => ({
       const previous = state.vehicles[id]
       vehicles[id] = previous && previous.seq > vehicle.seq ? previous : vehicle
     }
-    const selectedVehicleId =
-      message.type === 'snapshot' && state.selectedVehicleId && !vehicles[state.selectedVehicleId]
-        ? null
-        : state.selectedVehicleId
     set({
       vehicles,
       clusters: {},
-      selectedVehicleId,
       dataMode: 'vehicles',
       viewportVersion: message.viewportVersion,
     })

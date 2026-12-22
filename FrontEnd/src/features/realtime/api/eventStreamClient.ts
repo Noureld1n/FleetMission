@@ -14,12 +14,27 @@ const STREAM_PATH = `${(import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/
 
 type SseFrame = { event: string; id?: string; data: string }
 
-function dispatchUnauthorized() {
-  useAuthStore.getState().clearSession()
-  window.dispatchEvent(new Event('fleet:unauthorized'))
+/** An alert usually means a vehicle changed too. Bursts are folded into one refetch. */
+const affectedByAlerts = [
+  queryKeys.alerts(),
+  queryKeys.fleetSummary(),
+  queryKeys.vehicleKinds(),
+  ['vehicles'],
+  ['vehicle'],
+]
+const REFRESH_DELAY_MS = 800
+let refreshTimer: number | undefined
+
+function scheduleRefresh(client: QueryClient) {
+  if (refreshTimer !== undefined) return
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined
+    for (const queryKey of affectedByAlerts) void client.invalidateQueries({ queryKey })
+  }, REFRESH_DELAY_MS)
 }
 
-function updateAlertCaches(client: QueryClient, alert: AlertResponse) {
+/** Shows the change at once; the refetch that follows fills the gaps it leaves. */
+export function updateAlertCaches(client: QueryClient, alert: AlertResponse) {
   for (const [queryKey, current] of client.getQueriesData<PageResponse<AlertResponse>>({
     queryKey: queryKeys.alerts(),
   })) {
@@ -28,6 +43,7 @@ function updateAlertCaches(client: QueryClient, alert: AlertResponse) {
     const filters = (queryKey[1] ?? {}) as {
       status?: string
       severity?: string
+      cursor?: string
       limit?: number
     }
     const matchesFilters =
@@ -45,13 +61,13 @@ function updateAlertCaches(client: QueryClient, alert: AlertResponse) {
     }
     const items = [...page.items]
     if (index >= 0) items[index] = alert
-    else if (alert.status !== 'resolved') items.unshift(alert)
+    else if (alert.status !== 'resolved' && !filters.cursor) items.unshift(alert)
     client.setQueryData(queryKey, {
       ...page,
       items: filters.limit ? items.slice(0, filters.limit) : items,
     })
   }
-  void client.invalidateQueries({ queryKey: queryKeys.fleetSummary() })
+  scheduleRefresh(client)
 }
 
 function parseFrame(raw: string): SseFrame | null {
@@ -76,6 +92,7 @@ export class EventStreamClient {
   private controller: AbortController | null = null
   private lastEventId: string | null = null
   private attempt = 0
+  private connectedBefore = false
   private readonly queryClient: QueryClient
 
   constructor(queryClient: QueryClient) {
@@ -121,13 +138,18 @@ export class EventStreamClient {
         if (this.lastEventId) headers.set('Last-Event-ID', this.lastEventId)
         const response = await fetch(STREAM_PATH, { headers, signal: controller.signal })
         if (response.status === 401) {
-          dispatchUnauthorized()
+          useAuthStore.getState().clearSession('expired')
           this.stop()
           break
         }
         if (!response.ok || !response.body)
           throw new Error(`Event stream returned ${response.status}`)
         responseEstablished = true
+        if (this.connectedBefore) {
+          scheduleRefresh(this.queryClient)
+          void this.queryClient.invalidateQueries({ queryKey: ['metrics'] })
+        }
+        this.connectedBefore = true
         useRealtimeStore.getState().setEventStatus('live')
         const reader = response.body.getReader()
         const decoder = new TextDecoder()

@@ -1,15 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
 import { queryClient } from '@/app/queryClient'
 import { getCurrentUser } from '@/features/auth/api/authApi'
 import { useAuthStore } from '@/features/auth/store/authStore'
+import { ApiError } from '@/shared/api/http'
 import { ToastProvider } from '@/shared/ui/Feedback'
 
 function AuthBootstrap() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const setUser = useAuthStore((state) => state.setUser)
-  const clearSession = useAuthStore((state) => state.clearSession)
   const finishBootstrap = useAuthStore((state) => state.finishBootstrap)
   const checked = useRef(false)
 
@@ -20,26 +19,24 @@ function AuthBootstrap() {
       finishBootstrap()
       return
     }
-    void getCurrentUser()
-      .then(setUser)
-      .catch(() => clearSession())
-      .finally(finishBootstrap)
-  }, [accessToken, clearSession, finishBootstrap, setUser])
+    // A refused token has already ended the session. Anything else is worth another try.
+    void getCurrentUser().then(
+      (user) => {
+        setUser(user)
+        finishBootstrap()
+      },
+      (error) => finishBootstrap(!(error instanceof ApiError && error.status === 401)),
+    )
+  }, [accessToken, finishBootstrap, setUser])
 
-  return null
-}
-
-function UnauthorizedRedirect() {
-  const navigate = useNavigate()
-
-  useEffect(() => {
-    const handleUnauthorized = () => {
-      queryClient.clear()
-      void navigate('/login', { replace: true, state: { sessionExpired: true } })
-    }
-    window.addEventListener('fleet:unauthorized', handleUnauthorized)
-    return () => window.removeEventListener('fleet:unauthorized', handleUnauthorized)
-  }, [navigate])
+  // Cached data belongs to the account that loaded it.
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state, previous) => {
+        if (previous.accessToken && !state.accessToken) queryClient.clear()
+      }),
+    [],
+  )
 
   return null
 }
@@ -54,5 +51,3 @@ export function AppProviders({ children }: { children: ReactNode }) {
     </QueryClientProvider>
   )
 }
-
-export { UnauthorizedRedirect }

@@ -1,323 +1,385 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useBlocker, useNavigate, useParams } from 'react-router'
-import {
-  Activity,
-  ArrowLeft,
-  Bell,
-  LayoutDashboard,
-  Map,
-  Plus,
-  Save,
-  Share2,
-  Trash2,
-  X,
-} from 'lucide-react'
-import { Responsive, useContainerWidth, verticalCompactor, type Layout, type ResponsiveLayouts } from 'react-grid-layout'
+import { Plus } from 'lucide-react'
+import { GridLayout, verticalCompactor, type Layout } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
 import 'react-resizable/css/styles.css'
+import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/features/auth/store/authStore'
+import { DashboardWidgetPanel } from '@/features/dashboards/components/DashboardWidgets'
 import {
   useDashboard,
   useDeleteDashboard,
   useUpdateDashboard,
 } from '@/features/dashboards/hooks/useDashboards'
 import {
-  DashboardWidgetCard,
-  type DashboardWidgetDraft,
-} from '@/features/dashboards/components/DashboardWidgets'
+  GRID_MIN_WIDTH,
+  gridLayout,
+  newWidget,
+  stackOrder,
+  toRequest,
+  type WidgetDraft,
+} from '@/features/dashboards/lib/layout'
 import { ApiError } from '@/shared/api/http'
-import { useToast } from '@/shared/ui/useToast'
-import { ConfirmDialog, EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
+import { formatDateTime } from '@/shared/lib/format'
 import type { DashboardResponse, WidgetType } from '@/shared/types/contracts'
-import type { DashboardRequest } from '@/features/dashboards/api/dashboardApi'
+import { ConfirmDialog, EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
+import { fieldClass, labelClass, textButtonClass } from '@/shared/ui/field'
+import { PageHeading } from '@/shared/ui/PageHeading'
+import { useToast } from '@/shared/ui/useToast'
 
-const breakpoints = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }
-const columns = { lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }
-const emptyLayout: Layout = []
-const widgetChoices: Array<{ type: WidgetType; title: string; icon: typeof Map }> = [
-  { type: 'map', title: 'Live map', icon: Map },
-  { type: 'live_chart', title: 'Fleet chart', icon: Activity },
-  { type: 'status_tiles', title: 'Status tiles', icon: LayoutDashboard },
-  { type: 'alert_list', title: 'Alert list', icon: Bell },
-]
-
-function initialLayouts(widgets: DashboardWidgetDraft[]): ResponsiveLayouts {
-  const desktop = widgets.map((widget) => ({
-    i: widget.id,
-    x: Math.min(11, widget.gridX),
-    y: widget.gridY,
-    w: Math.min(12, Math.max(1, widget.gridW)),
-    h: Math.max(1, widget.gridH),
-    minW: 2,
-    minH: 3,
-  }))
-  const stack = (cols: number) =>
-    [...desktop]
-      .sort((left, right) => left.y - right.y || left.x - right.x)
-      .reduce<Layout>((layout, item, index) => [
-        ...layout,
-        { ...item, x: 0, y: index * Math.max(item.h, 4), w: cols, minW: cols },
-      ], [])
-  return {
-    lg: desktop,
-    md: stack(columns.md),
-    sm: stack(columns.sm),
-    xs: stack(columns.xs),
-    xxs: stack(columns.xxs),
-  }
+const widgetNames: Record<WidgetType, string> = {
+  live_chart: 'Battery chart',
+  map: 'Live map',
+  status_tiles: 'Fleet status',
+  alert_list: 'Open alerts',
 }
 
-function normalizeLayout(layout: Layout, breakpoint: string): Layout {
-  if (breakpoint === 'lg') return layout.map((item) => ({ ...item }))
-  const cols = columns[breakpoint as keyof typeof columns] ?? 12
-  const scale = 12 / cols
-  return layout.map((item) => ({
-    ...item,
-    x: Math.min(11, Math.round(item.x * scale)),
-    w: Math.min(12, Math.max(1, Math.round(item.w * scale))),
-  }))
+const gridConfig = {
+  cols: 12,
+  rowHeight: 38,
+  margin: [32, 24] as const,
+  containerPadding: [0, 0] as const,
+}
+const dragConfig = {
+  handle: '.dashboard-widget-handle',
+  cancel: 'button, a, input, select, textarea, .dashboard-widget-map',
+  bounded: true,
+}
+/** Maps and charts need a height of their own; lists are as tall as their rows. */
+const stackedHeight: Record<WidgetType, string> = {
+  map: 'h-[60svh]',
+  live_chart: 'h-72',
+  status_tiles: '',
+  alert_list: '',
 }
 
-function requestFor(
-  name: string,
-  shared: boolean,
-  widgets: DashboardWidgetDraft[],
-  layout: Layout,
-): DashboardRequest {
-  return {
-    name: name.trim(),
-    shared,
-    widgets: widgets.map((widget) => {
-      const position = layout.find((item) => item.i === widget.id)
-      return {
-        type: widget.type,
-        config: widget.config,
-        gridX: position?.x ?? widget.gridX,
-        gridY: position?.y ?? widget.gridY,
-        gridW: position?.w ?? widget.gridW,
-        gridH: position?.h ?? widget.gridH,
-      }
-    }),
-  }
-}
-
-function signature(request: DashboardRequest) {
-  const widgets = request.widgets
-    .map((widget) => ({ ...widget }))
-    .sort((left, right) => left.gridY - right.gridY || left.gridX - right.gridX || left.type.localeCompare(right.type))
-  return JSON.stringify({ name: request.name, shared: request.shared, widgets })
-}
-
-function widgetDrafts(dashboard: DashboardResponse): DashboardWidgetDraft[] {
-  return dashboard.widgets.map((widget) => ({ ...widget, config: { ...widget.config } }))
-}
-
-function makeWidget(type: WidgetType, layout: Layout): DashboardWidgetDraft {
-  const id = `local-${crypto.randomUUID()}`
-  const height = type === 'map' ? 8 : type === 'status_tiles' ? 3 : 5
-  return {
-    id,
-    type,
-    config: {},
-    gridX: 0,
-    gridY: Math.max(0, ...layout.map((item) => item.y + item.h)),
-    gridW: type === 'map' ? 12 : 6,
-    gridH: height,
-  }
+/** Width of an element that may appear, or be replaced, after the first render. */
+function useElementWidth() {
+  const [width, setWidth] = useState(0)
+  const measure = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return [width, measure] as const
 }
 
 function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
   const user = useAuthStore((state) => state.user)
   const canEdit = user?.role === 'operator' && user.id === dashboard.ownerId
-  const [savedDashboard, setSavedDashboard] = useState(dashboard)
-  const [widgets, setWidgets] = useState(() => widgetDrafts(dashboard))
-  const [layouts, setLayouts] = useState<ResponsiveLayouts>(() => initialLayouts(widgetDrafts(dashboard)))
+  const [saved, setSaved] = useState(dashboard)
+  const [widgets, setWidgets] = useState(dashboard.widgets)
+  const [layout, setLayout] = useState<Layout>(() => gridLayout(dashboard.widgets))
   const [name, setName] = useState(dashboard.name)
   const [shared, setShared] = useState(dashboard.shared)
   const [editing, setEditing] = useState(false)
-  const breakpointRef = useRef('lg')
-  const [selectedWidget, setSelectedWidget] = useState<WidgetType>('live_chart')
-  const [formError, setFormError] = useState('')
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const updateMutation = useUpdateDashboard()
-  const deleteMutation = useDeleteDashboard()
+  const [choice, setChoice] = useState<WidgetType>('live_chart')
+  const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState<'discard' | 'delete' | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const update = useUpdateDashboard()
+  const remove = useDeleteDashboard()
   const toast = useToast()
   const navigate = useNavigate()
-  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true })
-  const currentLayout = layouts.lg ?? emptyLayout
-  const draftRequest = useMemo(
-    () => requestFor(name, shared, widgets, currentLayout),
-    [name, shared, widgets, currentLayout],
+  const [width, measure] = useElementWidth()
+  const movable = editing && width >= GRID_MIN_WIDTH
+  const draft = toRequest(name, shared, widgets, layout)
+  const isDirty =
+    editing &&
+    JSON.stringify(draft) !==
+      JSON.stringify(toRequest(saved.name, saved.shared, saved.widgets, gridLayout(saved.widgets)))
+  // A session that ended has to reach the sign-in page, saved or not.
+  const blocker = useBlocker(
+    () => isDirty && !update.isPending && Boolean(useAuthStore.getState().accessToken),
   )
-  const savedRequest = useMemo(
-    () => requestFor(savedDashboard.name, savedDashboard.shared, widgetDrafts(savedDashboard), initialLayouts(widgetDrafts(savedDashboard)).lg ?? []),
-    [savedDashboard],
-  )
-  const isDirty = editing && signature(draftRequest) !== signature(savedRequest)
-  const blocker = useBlocker(isDirty)
-  const hasMap = widgets.some((widget) => widget.type === 'map')
+  const mapId = widgets.find((widget) => widget.type === 'map')?.id
+  const hasMap = Boolean(mapId)
 
   useEffect(() => {
     if (!isDirty) return
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
   }, [isDirty])
 
-  const widgetLayoutChanged = (activeLayout: Layout, allLayouts: ResponsiveLayouts) => {
-    if (!editing) return
-    const canonical = normalizeLayout(activeLayout, breakpointRef.current)
-    setLayouts({ ...allLayouts, lg: canonical })
-  }
-
-  function resetDraft() {
-    setWidgets(widgetDrafts(savedDashboard))
-    setLayouts(initialLayouts(widgetDrafts(savedDashboard)))
-    setName(savedDashboard.name)
-    setShared(savedDashboard.shared)
-    setFormError('')
+  function load(source: DashboardResponse) {
+    setSaved(source)
+    setWidgets(source.widgets)
+    setLayout(gridLayout(source.widgets))
+    setName(source.name)
+    setShared(source.shared)
+    setError('')
     setEditing(false)
-    setConfirmDiscard(false)
+    setConfirming(null)
   }
 
   function addWidget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (selectedWidget === 'map' && hasMap) {
-      setFormError('A dashboard can contain only one live map widget.')
-      return
-    }
-    const widget = makeWidget(selectedWidget, currentLayout)
+    const widget = newWidget(choice, layout)
     setWidgets((current) => [...current, widget])
-    setLayouts((current) => {
-      const next = { ...current }
-      for (const [key, cols] of Object.entries(columns)) {
-        const layout = [...(next[key] ?? [])]
-        layout.push({ i: widget.id, x: 0, y: Math.max(0, ...layout.map((item) => item.y + item.h)), w: key === 'lg' ? widget.gridW : cols, h: widget.gridH, minW: key === 'lg' ? 2 : cols, minH: 3 })
-        next[key] = layout
-      }
-      return next
-    })
-    setFormError('')
+    setLayout((current) => [...current, ...gridLayout([widget])])
+    if (choice === 'map') setChoice('live_chart')
+    setError('')
   }
 
   function removeWidget(id: string) {
     setWidgets((current) => current.filter((widget) => widget.id !== id))
-    setLayouts((current) => Object.fromEntries(Object.entries(current).map(([key, layout]) => [key, layout?.filter((item) => item.i !== id)])))
+    setLayout((current) => current.filter((item) => item.i !== id))
   }
 
   async function save() {
-    if (!draftRequest.name || draftRequest.name.length > 120) {
-      setFormError('Dashboard name must contain between 1 and 120 characters.')
+    if (!draft.name) {
+      setError('Enter a name for the dashboard.')
       return
     }
-    if (widgets.filter((widget) => widget.type === 'map').length > 1) {
-      setFormError('A dashboard can contain only one live map widget.')
-      return
-    }
-    setFormError('')
+    setError('')
     try {
-      const updated = await updateMutation.mutateAsync({ id: dashboard.id, request: draftRequest })
-      setSavedDashboard(updated)
-      setWidgets(widgetDrafts(updated))
-      setLayouts(initialLayouts(widgetDrafts(updated)))
-      setName(updated.name)
-      setShared(updated.shared)
-      setEditing(false)
+      const updated = await update.mutateAsync({ id: dashboard.id, request: draft })
+      load(updated)
       toast({ kind: 'success', title: 'Dashboard saved', description: updated.name })
-    } catch (error) {
-      setFormError(error instanceof ApiError ? error.message : 'Dashboard could not be saved. Try again.')
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError ? cause.message : 'The dashboard could not be saved. Try again.',
+      )
     }
   }
 
   async function removeDashboard() {
+    setDeleteError('')
     try {
-      await deleteMutation.mutateAsync(dashboard.id)
-      toast({ kind: 'success', title: 'Dashboard deleted', description: savedDashboard.name })
+      await remove.mutateAsync(dashboard.id)
+      toast({ kind: 'success', title: 'Dashboard deleted', description: saved.name })
       void navigate('/dashboards', { replace: true })
-    } catch {
-      setFormError('Dashboard could not be deleted. Try again.')
-      setConfirmDelete(false)
+    } catch (cause) {
+      setDeleteError(
+        cause instanceof ApiError
+          ? cause.message
+          : 'The dashboard could not be deleted. Try again.',
+      )
     }
   }
 
-  const alertLabel = savedDashboard.shared ? 'Shared with your tenant' : 'Private dashboard'
+  const panel = (widget: WidgetDraft) => (
+    <DashboardWidgetPanel
+      widget={widget}
+      editing={editing}
+      movable={movable}
+      duplicateMap={widget.type === 'map' && widget.id !== mapId}
+      onRemove={removeWidget}
+    />
+  )
+  const access = saved.shared ? 'Shared with your team' : 'Only you can see this'
   return (
-    <section className="mx-auto max-w-7xl">
-      <Link to="/dashboards" className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition hover:text-primary">
-        <ArrowLeft className="size-3.5" />All dashboards
+    <section>
+      <Link to="/dashboards" className={textButtonClass}>
+        Overview
       </Link>
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold tracking-[0.18em] text-primary uppercase">Dashboard workspace</p>
-          {editing ? (
-            <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(14rem,1fr)_auto] sm:items-center">
-              <input aria-label="Dashboard name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} className="h-11 rounded-xl border border-input bg-card px-3 text-xl font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-2xl" />
-              <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} className="size-4 accent-primary" /><Share2 className="size-3.5" />Share with tenant</label>
-            </div>
-          ) : <h2 className="mt-2 truncate text-3xl font-semibold tracking-tight sm:text-4xl">{savedDashboard.name}</h2>}
-          <p className="mt-2 text-sm text-muted-foreground">{editing ? shared ? 'Changes will be shared with your tenant after saving.' : 'Only you can view this dashboard.' : alertLabel} <span className="mx-1.5">·</span>{widgets.length} widgets</p>
+      {editing ? (
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-6 gap-y-3">
+            <label className={`${labelClass} w-full max-w-md`}>
+              Dashboard name
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={120}
+                className={fieldClass}
+              />
+            </label>
+            <label className="flex min-h-9 items-center gap-2.5 text-[15px]">
+              <input
+                type="checkbox"
+                checked={shared}
+                onChange={(event) => setShared(event.target.checked)}
+                className="size-5 accent-primary"
+              />
+              Share with everyone in {user?.tenantName}
+            </label>
+          </div>
+          <div className="flex gap-3">
+            <Button onClick={() => void save()} disabled={update.isPending || !isDirty}>
+              {update.isPending ? 'Saving…' : 'Save changes'}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={update.isPending}
+              onClick={() => (isDirty ? setConfirming('discard') : load(saved))}
+            >
+              Cancel
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit && !editing && <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-medium transition hover:border-primary/40 hover:text-primary"><LayoutDashboard className="size-4" />Edit dashboard</button>}
-          {canEdit && !editing && <button type="button" onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-2 rounded-xl border border-destructive/20 px-3.5 py-2.5 text-xs font-medium text-destructive transition hover:bg-destructive/10"><Trash2 className="size-4" />Delete</button>}
-          {canEdit && editing && <>
-            <button type="button" onClick={() => setConfirmDiscard(true)} className="inline-flex items-center gap-2 rounded-xl border border-border px-3.5 py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"><X className="size-4" />Cancel</button>
-            <button type="button" onClick={() => void save()} disabled={updateMutation.isPending || !isDirty} className="inline-flex items-center gap-2 rounded-xl bg-primary px-3.5 py-2.5 text-xs font-semibold text-primary-foreground transition hover:brightness-105 disabled:opacity-45"><Save className="size-4" />{updateMutation.isPending ? 'Saving…' : 'Save changes'}</button>
-          </>}
+      ) : (
+        <div className="mt-2">
+          <PageHeading
+            title={saved.name}
+            description={`${access}. Updated ${formatDateTime(saved.updatedAt)}.`}
+            action={
+              canEdit && (
+                <div className="flex gap-3">
+                  <Button variant="outline" onClick={() => setEditing(true)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setDeleteError('')
+                      setConfirming('delete')
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              )
+            }
+          />
         </div>
-      </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-4 text-[15px] text-destructive">
+          {error}
+        </p>
+      )}
 
-      {formError && <div role="alert" className="mt-4 rounded-xl border border-destructive/20 bg-destructive/[0.04] px-4 py-3 text-xs text-destructive">{formError}</div>}
-
-      {editing && <form onSubmit={addWidget} className="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-primary/20 bg-primary/[0.035] p-4">
-        <label className="grid gap-1.5 text-[11px] font-medium text-muted-foreground">Add a widget<select value={selectedWidget} onChange={(event) => setSelectedWidget(event.target.value as WidgetType)} className="h-10 min-w-48 rounded-xl border border-input bg-background px-3 text-sm text-foreground">{widgetChoices.map(({ type, title }) => <option key={type} value={type} disabled={type === 'map' && hasMap}>{title}{type === 'map' && hasMap ? ' · already added' : ''}</option>)}</select></label>
-        <button type="submit" disabled={selectedWidget === 'map' && hasMap} className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:border-primary/40 hover:text-primary disabled:opacity-50"><Plus className="size-4" />Add widget</button>
-        <p className="ml-auto text-[10px] text-muted-foreground">Drag widgets by their header; resize from the lower-right corner.</p>
-      </form>}
+      {editing && (
+        <form
+          onSubmit={addWidget}
+          className="mt-6 flex flex-wrap items-end gap-3 border-t border-border pt-5"
+        >
+          <label className={labelClass}>
+            Add to this dashboard
+            <select
+              value={choice}
+              onChange={(event) => setChoice(event.target.value as WidgetType)}
+              className={`${fieldClass} w-52`}
+            >
+              {(Object.keys(widgetNames) as WidgetType[]).map((type) => (
+                <option key={type} value={type} disabled={type === 'map' && hasMap}>
+                  {widgetNames[type]}
+                  {type === 'map' && hasMap ? ' (already added)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" variant="outline">
+            <Plus strokeWidth={2.5} />
+            Add
+          </Button>
+          <p className="basis-full text-[13px] text-muted-foreground lg:basis-auto lg:py-2">
+            {movable
+              ? 'Drag a panel by its title. Resize it from the lower right corner.'
+              : 'To move or resize panels, open this page in a wider window.'}
+          </p>
+        </form>
+      )}
 
       {widgets.length === 0 ? (
-        <div className="mt-7"><EmptyState title={editing ? 'Add your first widget' : 'This dashboard is clear for now'} description={editing ? 'Choose a map, fleet chart, status tile group, or alert list above.' : 'This saved dashboard has no widgets yet.'} action={!editing && canEdit ? <button type="button" onClick={() => setEditing(true)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground">Start editing</button> : undefined} /></div>
+        <div className="mt-6 border-t border-border">
+          <EmptyState
+            title="Nothing on this dashboard yet"
+            description={
+              editing
+                ? 'Add a map, chart, status list or alert list above.'
+                : canEdit
+                  ? 'Edit it to add a map, chart, status list or alert list.'
+                  : 'Its owner has not added anything.'
+            }
+          />
+        </div>
       ) : (
-        <div ref={containerRef} className={`dashboard-grid-container mt-7 min-h-24 ${editing ? 'is-editing' : ''}`}>
-          {mounted && <Responsive
-            width={width}
-            layouts={layouts}
-            breakpoints={breakpoints}
-            cols={columns}
-            rowHeight={38}
-            margin={[16, 16]}
-            containerPadding={[0, 0]}
-            compactor={verticalCompactor}
-            dragConfig={{ enabled: editing, handle: '.dashboard-widget-handle', cancel: 'button, a, input, select, textarea, .dashboard-widget-map, .dashboard-widget-map *', bounded: true, allowMobileScroll: true }}
-            resizeConfig={{ enabled: editing, handles: ['se'] }}
-            onBreakpointChange={(value) => { breakpointRef.current = value }}
-            onLayoutChange={widgetLayoutChanged}
-          >
-            {widgets.map((widget) => <div key={widget.id} className="h-full min-h-0"><DashboardWidgetCard widget={widget} editable={editing} duplicateMap={widget.type === 'map' && widgets.some((item) => item.type === 'map' && item.id !== widget.id)} onRemove={removeWidget} /></div>)}
-          </Responsive>}
+        <div ref={measure} className="mt-8 min-h-24">
+          {width >= GRID_MIN_WIDTH ? (
+            <GridLayout
+              width={width}
+              layout={layout}
+              gridConfig={gridConfig}
+              compactor={verticalCompactor}
+              dragConfig={{ ...dragConfig, enabled: editing }}
+              resizeConfig={{ enabled: editing, handles: ['se'] }}
+              onLayoutChange={(next) => {
+                if (editing) setLayout(next)
+              }}
+            >
+              {widgets.map((widget) => (
+                <div key={widget.id}>{panel(widget)}</div>
+              ))}
+            </GridLayout>
+          ) : (
+            width > 0 && (
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
+                {stackOrder(widgets, layout).map((widget) => (
+                  <div key={widget.id} className={stackedHeight[widget.type]}>
+                    {panel(widget)}
+                  </div>
+                ))}
+              </div>
+            )
+          )}
         </div>
       )}
 
-      <p className="mt-5 text-[10px] text-muted-foreground">{isDirty ? 'Unsaved dashboard changes' : `Updated ${new Date(savedDashboard.updatedAt).toLocaleString()}`}</p>
-
-      <ConfirmDialog open={confirmDiscard} title="Discard dashboard edits?" description="Your unsaved layout and sharing changes will be lost." confirmLabel="Discard changes" onCancel={() => setConfirmDiscard(false)} onConfirm={resetDraft} />
-      <ConfirmDialog open={confirmDelete} title="Delete this dashboard?" description={`“${savedDashboard.name}” and its widget layout will be deleted permanently.`} confirmLabel={deleteMutation.isPending ? 'Deleting…' : 'Delete dashboard'} onCancel={() => setConfirmDelete(false)} onConfirm={() => void removeDashboard()} />
-      <ConfirmDialog open={blocker.state === 'blocked'} title="Leave without saving?" description="This dashboard has unsaved changes. Leaving now will discard them." confirmLabel="Leave page" onCancel={() => blocker.reset?.()} onConfirm={() => blocker.proceed?.()} />
+      <ConfirmDialog
+        open={confirming === 'discard'}
+        destructive
+        title="Discard your changes?"
+        description="The dashboard goes back to how it was last saved."
+        confirmLabel="Discard changes"
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => load(saved)}
+      />
+      <ConfirmDialog
+        open={confirming === 'delete'}
+        destructive
+        title={`Delete ${saved.name}?`}
+        description={
+          saved.shared
+            ? 'It disappears for everyone it is shared with. This cannot be undone.'
+            : 'This cannot be undone.'
+        }
+        confirmLabel={remove.isPending ? 'Deleting…' : 'Delete dashboard'}
+        busy={remove.isPending}
+        error={deleteError}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => void removeDashboard()}
+      />
+      <ConfirmDialog
+        open={blocker.state === 'blocked'}
+        destructive
+        title="Leave without saving?"
+        description="Your changes to this dashboard will be lost."
+        confirmLabel="Leave page"
+        onCancel={() => blocker.reset?.()}
+        onConfirm={() => blocker.proceed?.()}
+      />
     </section>
   )
 }
 
 export function DashboardDetailPage() {
   const { id = '' } = useParams()
-  const dashboardQuery = useDashboard(id)
-  if (dashboardQuery.isPending) return <PageSkeleton rows={2} />
-  if (dashboardQuery.isError) {
-    const unavailable = dashboardQuery.error instanceof ApiError && dashboardQuery.error.status === 404
-    return <ErrorState title={unavailable ? 'Dashboard unavailable' : 'Could not load dashboard'} description={unavailable ? 'It may have been removed or is not shared with your account.' : 'This dashboard could not be loaded.'} onRetry={unavailable ? undefined : () => void dashboardQuery.refetch()} />
+  const dashboard = useDashboard(id)
+  if (dashboard.isPending) return <PageSkeleton rows={3} />
+  if (dashboard.isError && !dashboard.data) {
+    const missing =
+      dashboard.error instanceof ApiError && [400, 404].includes(dashboard.error.status)
+    return (
+      <>
+        <ErrorState
+          title={missing ? 'There is no such dashboard' : 'This dashboard could not load'}
+          description={
+            missing
+              ? 'It may have been deleted, or it is not shared with you.'
+              : 'The dashboard did not arrive.'
+          }
+          onRetry={missing ? undefined : () => void dashboard.refetch()}
+        />
+        <Link to="/dashboards" className={textButtonClass}>
+          Overview
+        </Link>
+      </>
+    )
   }
-  return <DashboardWorkspace key={dashboardQuery.data.id} dashboard={dashboardQuery.data} />
+  return <DashboardWorkspace key={dashboard.data.id} dashboard={dashboard.data} />
 }

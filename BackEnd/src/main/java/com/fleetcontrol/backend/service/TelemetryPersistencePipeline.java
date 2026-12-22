@@ -215,16 +215,17 @@ public class TelemetryPersistencePipeline implements SmartLifecycle {
                     .contextWrite(Context.of(TenantIdentity.class,identity))
                     .flatMap(latestRows->Flux.fromIterable(latestRows).filterWhen(latest->liveState.isOfflineCandidate(identity,latest,cutoff)
                             .map(isStale->isStale&& (latest.ts().isBefore(cutoff)||"offline".equals(latest.status())))).collectList()
-                    .flatMap(stale->transactions.<List<Map.Entry<TelemetryVehicle,AlertResponse>>>inTenantTransaction(()->{
+                    .flatMap(stale->transactions.<List<Map.Entry<TelemetryVehicle,Optional<AlertResponse>>>>inTenantTransaction(()->{
                         List<UUID> ids=stale.stream().map(TelemetryVehicle::vehicleId).toList();
                         return telemetry.markVehiclesOffline(tenant,ids).thenMany(Flux.fromIterable(stale).concatMap(latest->
                                 domain.openOrUpdateVehicleAlert(tenant,latest.vehicleId(),"vehicle_offline","warning",
-                                        json.writeValueAsString(Map.of("last_seen",latest.ts()))).map(alert->Map.entry(latest,alert))))
+                                        json.writeValueAsString(Map.of("last_seen",latest.ts())))
+                                        .map(Optional::of).defaultIfEmpty(Optional.empty()).map(alert->Map.entry(latest,alert))))
                                 .collectList();
                     }).contextWrite(Context.of(TenantIdentity.class,identity))))
                     .flatMapMany(changed->Flux.fromIterable(changed)
                     .concatMap(pair->liveState.markOffline(identity,pair.getKey(),cutoff)
-                            .then(redis.convertAndSend(TelemetryLiveRepository.alertChannel(tenant),json.writeValueAsString(pair.getValue())))).then());
+                            .then(Mono.justOrEmpty(pair.getValue()).flatMap(alert->redis.convertAndSend(TelemetryLiveRepository.alertChannel(tenant),json.writeValueAsString(alert))))).then());
         },4).then();
     }
     private Mono<QueuedTelemetryBatch> decode(String raw) {

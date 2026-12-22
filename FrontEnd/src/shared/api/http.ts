@@ -43,10 +43,9 @@ export async function apiRequest<T>(
     headers,
   })
 
-  if (response.status === 401) {
-    const hadSession = Boolean(useAuthStore.getState().accessToken)
-    useAuthStore.getState().clearSession()
-    if (hadSession) window.dispatchEvent(new Event('fleet:unauthorized'))
+  // Only the session that sent the request can be expired by its answer.
+  if (response.status === 401 && token && useAuthStore.getState().accessToken === token) {
+    useAuthStore.getState().clearSession('expired')
   }
 
   if (!response.ok) {

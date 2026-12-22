@@ -26,7 +26,8 @@ function upsertPoints(buffer: ChartData, points: FleetMetricPoint[]) {
   }
 }
 
-export function StreamingFleetChart({ history, fillContainer = false }: { history: FleetMetricPoint[]; fillContainer?: boolean }) {
+/** Fills its container, which must have a height. */
+export function StreamingFleetChart({ history }: { history: FleetMetricPoint[] }) {
   const host = useRef<HTMLDivElement>(null)
   const plot = useRef<uPlot | null>(null)
   const buffer = useRef<ChartData>([[], []])
@@ -58,23 +59,23 @@ export function StreamingFleetChart({ history, fillContainer = false }: { histor
         scales: { x: { time: true }, y: { range: () => [0, 100] } },
         axes: [
           {
-            stroke: '#94a3b8',
-            grid: { stroke: 'rgba(148, 163, 184, 0.12)', width: 1 },
-            ticks: { stroke: 'rgba(148, 163, 184, 0.2)', width: 1 },
-            font: '10px Geist Variable, sans-serif',
+            stroke: '#9fabac',
+            grid: { stroke: 'rgba(255, 255, 255, 0.1)', width: 1 },
+            ticks: { stroke: 'rgba(255, 255, 255, 0.1)', width: 1 },
+            font: '13px Schibsted Grotesk Variable, sans-serif',
           },
           {
-            stroke: '#94a3b8',
-            size: 42,
+            stroke: '#9fabac',
+            size: 52,
             values: (_plot, values) => values.map((value) => `${Math.round(value)}%`),
-            grid: { stroke: 'rgba(148, 163, 184, 0.12)', width: 1 },
-            ticks: { stroke: 'rgba(148, 163, 184, 0.2)', width: 1 },
-            font: '10px Geist Variable, sans-serif',
+            grid: { stroke: 'rgba(255, 255, 255, 0.1)', width: 1 },
+            ticks: { stroke: 'rgba(255, 255, 255, 0.1)', width: 1 },
+            font: '13px Schibsted Grotesk Variable, sans-serif',
           },
         ],
         series: [
           {},
-          { label: 'Average battery', stroke: '#38bdf8', width: 2, points: { show: false } },
+          { label: 'Average battery', stroke: '#f0b45f', width: 2, points: { show: false } },
         ],
         legend: { show: false },
         cursor: { drag: { x: false, y: false } },
@@ -113,17 +114,11 @@ export function StreamingFleetChart({ history, fillContainer = false }: { histor
   }, [])
 
   return (
-    <div className={fillContainer ? 'flex h-full min-h-0 flex-col' : 'mt-3'}>
-      <div className="mb-2 flex items-center justify-between text-[10px] text-muted-foreground">
-        <span>Average battery</span>
-        <span>Last 24 hours · live updates</span>
-      </div>
-      <div
-        ref={host}
-        className={fillContainer ? 'min-h-0 min-w-0 flex-1' : 'h-48 min-w-0'}
-        role="img"
-        aria-label="Fleet average battery history with live updates"
-      />
-    </div>
+    <div
+      ref={host}
+      className="h-full min-w-0 overflow-hidden"
+      role="img"
+      aria-label="Chart of the fleet's average battery over the last 24 hours"
+    />
   )
 }
