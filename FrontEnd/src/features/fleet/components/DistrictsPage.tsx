@@ -1,22 +1,25 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { Plus, X } from 'lucide-react'
+import { List, MapPin, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/buttonVariants'
 import { useAuthStore } from '@/features/auth/store/authStore'
+import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
 import {
   useCreateDistrict,
   useDistricts,
   useVehicleKinds,
 } from '@/features/fleet/hooks/useFleetData'
+import { kindNames } from '@/features/fleet/lib/labels'
 import { parseBoundary } from '@/features/fleet/lib/boundary'
 import { ApiError } from '@/shared/api/http'
-import { formatDate, plural } from '@/shared/lib/format'
+import { plural } from '@/shared/lib/format'
 import { EmptyState, ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
-import { fieldClass } from '@/shared/ui/field'
+import { fieldClass, panelClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { useToast } from '@/shared/ui/useToast'
 
-const rowLink = 'underline underline-offset-4 hover:text-foreground'
+const MAX_BADGES = 12
 
 export function DistrictsPage() {
   const canCreate = useAuthStore((state) => state.user?.role === 'operator')
@@ -48,7 +51,7 @@ export function DistrictsPage() {
       {/* Unmounting the form on close is what clears it. */}
       {creating && <DistrictForm onDone={() => setCreating(false)} />}
 
-      <div className="mt-6 border-t border-border">
+      <div className={`mt-6 ${panelClass}`}>
         {districts.isPending ? (
           <RowsSkeleton rows={3} label="Loading districts" />
         ) : districts.isError ? (
@@ -69,36 +72,60 @@ export function DistrictsPage() {
         ) : (
           <ul>
             {districts.data.map((district) => {
-              const based = vehicles.data?.filter(
-                (vehicle) => vehicle.homeDistrictId === district.id && !vehicle.retiredAt,
-              ).length
+              const based = vehicles.data
+                ?.filter((vehicle) => vehicle.homeDistrictId === district.id && !vehicle.retiredAt)
+                .sort((left, right) => left.externalRef.localeCompare(right.externalRef))
               return (
                 <li
                   key={district.id}
-                  className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2 border-b border-border py-3"
+                  className="flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-border px-4 py-3.5 first:border-t-0 md:px-5"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 basis-48">
                     <h3 className="truncate text-[15px] font-medium">{district.name}</h3>
-                    <p className="mt-1 text-[13px] text-muted-foreground">
-                      {plural(
-                        Math.max(0, (district.boundary.coordinates[0]?.length ?? 1) - 1),
-                        'corner',
-                      )}
-                      , added {formatDate(district.createdAt)}
+                    <p className="mt-0.5 text-[13px] text-muted-foreground">
+                      {based ? plural(based.length, 'vehicle') : 'Vehicles are loading'}
                     </p>
                   </div>
-                  <p className="flex gap-6 text-[15px] text-muted-foreground">
-                    <Link to={`/vehicles?district=${district.id}`} className={rowLink}>
-                      {based == null ? 'Vehicles' : plural(based, 'vehicle')}
+                  <ul className="flex min-h-9 grow flex-wrap items-center gap-2.5">
+                    {based?.slice(0, MAX_BADGES).map((vehicle) => (
+                      <li key={vehicle.id}>
+                        <Link
+                          viewTransition
+                          to={`/vehicles/${vehicle.id}`}
+                          title={`${vehicle.externalRef}, ${vehicle.status}`}
+                          aria-label={`${kindNames[vehicle.kind]} ${vehicle.externalRef}, ${vehicle.status}`}
+                          className="block rounded-full transition-transform outline-none hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                        >
+                          <VehicleBadge kind={vehicle.kind} status={vehicle.status} />
+                        </Link>
+                      </li>
+                    ))}
+                    {based && based.length > MAX_BADGES && (
+                      <li className="text-[13px] text-muted-foreground">
+                        {based.length - MAX_BADGES} more
+                      </li>
+                    )}
+                  </ul>
+                  <div className="flex gap-2">
+                    <Link
+                      viewTransition
+                      to={`/vehicles?district=${district.id}`}
+                      aria-label={`List the vehicles in ${district.name}`}
+                      className={buttonVariants({ variant: 'outline' })}
+                    >
+                      <List />
+                      List
                     </Link>
                     <Link
+                      viewTransition
                       to={`/map?district=${district.id}`}
                       aria-label={`Show ${district.name} on the map`}
-                      className={rowLink}
+                      className={buttonVariants({ variant: 'outline' })}
                     >
-                      Show on map
+                      <MapPin />
+                      Map
                     </Link>
-                  </p>
+                  </div>
                 </li>
               )
             })}
@@ -149,7 +176,7 @@ function DistrictForm({ onDone }: { onDone: () => void }) {
     <form
       onSubmit={submit}
       noValidate
-      className="mt-6 grid max-w-xl gap-6 border-t border-border pt-6"
+      className={`mt-6 grid max-w-xl gap-6 p-5 sm:p-6 ${panelClass}`}
     >
       <div className="grid gap-2">
         <label htmlFor="district-name" className="text-[15px] font-medium">

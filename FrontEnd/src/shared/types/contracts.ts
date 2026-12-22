@@ -61,6 +61,7 @@ export const VehicleResponseSchema = z.object({
   latestState: VehicleLiveStateSchema.nullable(),
 })
 export type VehicleStatus = z.infer<typeof VehicleStatusSchema>
+export type VehicleKind = z.infer<typeof VehicleKindSchema>
 export type VehicleResponse = z.infer<typeof VehicleResponseSchema>
 
 export const PositionSchema = z.tuple([z.number().finite(), z.number().finite()])

@@ -61,7 +61,8 @@ public class EventStreamService {
                     .map(message->json.readValue(message.getMessage(),AlertResponse.class))
                     .map(this::alertEvent).doOnNext(event->meters.counter("sse.alerts.live").increment());
             Flux<ServerSentEvent<Object>> metrics=metricEvents(identity);
-            Flux<ServerSentEvent<Object>> heartbeats=Flux.interval(HEARTBEAT_INTERVAL)
+            // The first one goes out at once: headers are only sent with it, and until then the client waits.
+            Flux<ServerSentEvent<Object>> heartbeats=Flux.interval(Duration.ZERO,HEARTBEAT_INTERVAL)
                     .map(tick->ServerSentEvent.<Object>builder().event("heartbeat").build());
             return Flux.merge(replay,alerts,metrics,heartbeats)
                     .onBackpressureBuffer(256,dropped->meters.counter("sse.buffer.overflows").increment())

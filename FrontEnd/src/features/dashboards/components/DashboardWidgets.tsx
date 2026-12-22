@@ -18,6 +18,7 @@ import {
   type VehicleStatus,
 } from '@/shared/types/contracts'
 import { ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
+import { panelClass } from '@/shared/ui/field'
 import { StatusDot } from '@/shared/ui/StatusDot'
 
 const NightMap = lazy(() => import('@/features/map/components/NightMap'))
@@ -54,12 +55,12 @@ export function DashboardWidgetPanel({
   return (
     <section
       aria-label={title}
-      className={`flex h-full min-h-0 flex-col ${editing ? 'rounded-lg outline-1 outline-offset-4 outline-input' : ''}`}
+      className={`flex h-full min-h-0 flex-col ${panelClass} ${editing ? 'border-input' : ''}`}
     >
       <header
-        className={`dashboard-widget-handle flex min-h-9 shrink-0 items-center justify-between gap-3 ${movable ? 'cursor-grab select-none active:cursor-grabbing' : ''}`}
+        className={`dashboard-widget-handle flex min-h-12 px-4 shrink-0 items-center justify-between gap-3 ${movable ? 'cursor-grab select-none active:cursor-grabbing' : ''}`}
       >
-        <h3 className="truncate text-lg leading-tight font-semibold">{title}</h3>
+        <h3 className="truncate text-[15px] font-semibold">{title}</h3>
         {editing && (
           <button
             type="button"
@@ -81,7 +82,7 @@ export function DashboardWidgetPanel({
 function WidgetBody({ widget, duplicateMap }: { widget: WidgetDraft; duplicateMap: boolean }) {
   if (widget.type === 'map')
     return duplicateMap ? (
-      <p className="py-4 text-[15px] text-lamp">
+      <p className="p-4 text-[15px] text-lamp">
         A dashboard can show one map. Remove this second one.
       </p>
     ) : (
@@ -134,7 +135,7 @@ function FleetStatus({ config }: { config: Record<string, unknown> }) {
   const average =
     metric ?? (levels.length ? levels.reduce((sum, level) => sum + level, 0) / levels.length : null)
   return (
-    <dl className="text-[15px]">
+    <dl className="px-4 text-[15px]">
       {(chosen.length ? chosen : allStatuses).map((status) => (
         <div key={status} className="flex justify-between border-b border-border py-1.5">
           <dt className="flex items-center gap-2">
@@ -172,7 +173,7 @@ function AlertList({ config }: { config: Record<string, unknown> }) {
     )
   if (alerts.data.items.length === 0)
     return (
-      <p className="py-4 text-[15px] text-muted-foreground">
+      <p className="p-4 text-[15px] text-muted-foreground">
         {filter.status === 'open' ? 'Nothing is open.' : `No ${filter.status} alerts.`}
       </p>
     )

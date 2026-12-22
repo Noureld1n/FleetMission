@@ -28,8 +28,10 @@ public class TelemetryRepository {
                         r.get("lat",Double.class),r.get("lon",Double.class),r.get("heading_deg",Float.class),
                         r.get("speed_kmh",Float.class),r.get("battery_pct",Short.class).intValue(),r.get("status",String.class))).one();
     }
+    /** Status comes from the vehicle: an outage or restore changes it without a new reading. */
     public Flux<TelemetryVehicle> latestForTenant(UUID tenantId) {
-        return db.sql("SELECT DISTINCT ON(vehicle_id) vehicle_id,ts,max(seq) OVER(PARTITION BY vehicle_id) AS seq,lat,lon,heading_deg,speed_kmh,battery_pct,status FROM public.telemetry WHERE tenant_id=:tenant ORDER BY vehicle_id,ts DESC")
+        return db.sql("SELECT DISTINCT ON(t.vehicle_id) t.vehicle_id,t.ts,max(t.seq) OVER(PARTITION BY t.vehicle_id) AS seq,t.lat,t.lon,t.heading_deg,t.speed_kmh,t.battery_pct,v.status "+
+                "FROM public.telemetry t JOIN public.vehicles v ON v.id=t.vehicle_id AND v.tenant_id=t.tenant_id WHERE t.tenant_id=:tenant ORDER BY t.vehicle_id,t.ts DESC")
                 .bind("tenant",tenantId).map((r,m)->new TelemetryVehicle(r.get("vehicle_id",UUID.class),r.get("ts",OffsetDateTime.class).toInstant(),r.get("seq",Long.class),
                         r.get("lat",Double.class),r.get("lon",Double.class),r.get("heading_deg",Float.class),r.get("speed_kmh",Float.class),
                         r.get("battery_pct",Short.class).intValue(),r.get("status",String.class))).all();

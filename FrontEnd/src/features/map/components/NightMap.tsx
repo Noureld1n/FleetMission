@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router'
 import { useOutageDistricts } from '@/features/alerts/hooks/useAlerts'
 import { useDistricts, useVehicleKinds } from '@/features/fleet/hooks/useFleetData'
 import { kindNames, shortRef } from '@/features/fleet/lib/labels'
+import { statusHex } from '@/features/fleet/lib/vehicleGlyphs'
 import { resolveMissingBasemapImages } from '@/features/map/lib/basemapImages'
 import {
   clustersGeoJson,
@@ -16,6 +17,7 @@ import {
   type MapVehicle,
 } from '@/features/map/lib/mapData'
 import { paintNight } from '@/features/map/lib/nightStyle'
+import { addVehicleImages, vehicleImage } from '@/features/map/lib/vehicleImages'
 import { useMapStore } from '@/features/map/store/mapStore'
 import { useMapSocket } from '@/features/realtime/mapSocketContext'
 import { queryKeys } from '@/shared/api/queryKeys'
@@ -30,18 +32,20 @@ const statusColor: maplibregl.ExpressionSpecification = [
   'match',
   ['get', 'status'],
   'active',
-  '#7fdba6',
+  statusHex.active,
   'charging',
-  '#82bdf0',
+  statusHex.charging,
   'offline',
-  '#f0b45f',
+  statusHex.offline,
   'fault',
-  '#f5826f',
-  '#b9c2c3',
+  statusHex.fault,
+  statusHex.idle,
 ]
 
 /** Below this size single vehicles say more than counts, so zooming out does not group them. */
 const GROUP_ABOVE = 300
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export type MapFilter = { status?: VehicleStatus; districtId?: string }
 
@@ -56,6 +60,7 @@ function vehicleFeatures(vehicles: MapVehicle[]) {
         status,
         ref: record ? shortRef(record.externalRef) : '',
         kind: record ? kindNames[record.kind] : 'Vehicle',
+        image: vehicleImage(record?.kind, status),
       },
     })),
   }
@@ -117,7 +122,8 @@ export default function NightMap({
   const selectRef = useRef<(id: string) => void>(undefined)
 
   useEffect(() => {
-    selectRef.current = onSelect ?? ((id) => void navigate(`/vehicles/${id}`))
+    selectRef.current =
+      onSelect ?? ((id) => void navigate(`/vehicles/${id}`, { viewTransition: true }))
   }, [navigate, onSelect])
 
   useEffect(() => {
@@ -139,11 +145,12 @@ export default function NightMap({
     resolveMissingBasemapImages(instance)
     instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
     let loaded = false
-    const popup = new maplibregl.Popup({ closeButton: false, offset: 12 })
+    const popup = new maplibregl.Popup({ closeButton: false, offset: 20 })
 
     instance.on('load', () => {
       loaded = true
       paintNight(instance)
+      addVehicleImages(instance)
       for (const id of ['districts', 'district-names', 'clusters', 'vehicles'])
         instance.addSource(`night-${id}`, { type: 'geojson', data: empty })
       instance.addLayer({
@@ -162,24 +169,6 @@ export default function NightMap({
         paint: {
           'line-color': ['case', ['==', ['get', 'active'], 1], '#f5826f', '#f2e6d0'],
           'line-opacity': ['case', ['==', ['get', 'active'], 1], 0.9, 0.35],
-        },
-      })
-      instance.addLayer({
-        id: 'night-district-name',
-        type: 'symbol',
-        source: 'night-district-names',
-        layout: {
-          'text-field': ['get', 'name'],
-          'text-font': labelFont,
-          'text-size': 13,
-          'text-anchor': 'bottom-left',
-          'text-offset': [0, -0.3],
-          'text-allow-overlap': true,
-        },
-        paint: {
-          'text-color': ['case', ['==', ['get', 'active'], 1], '#f5826f', '#f2e6d0'],
-          'text-halo-color': '#15191b',
-          'text-halo-width': 2,
         },
       })
       instance.addLayer({
@@ -207,10 +196,10 @@ export default function NightMap({
         type: 'circle',
         source: 'night-vehicles',
         paint: {
-          'circle-radius': 18,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 18, 11, 26],
           'circle-blur': 1,
           'circle-color': statusColor,
-          'circle-opacity': 0.45,
+          'circle-opacity': 0.4,
         },
       })
       instance.addLayer({
@@ -219,7 +208,7 @@ export default function NightMap({
         source: 'night-vehicles',
         filter: ['==', ['get', 'id'], ''],
         paint: {
-          'circle-radius': 13,
+          'circle-radius': 20,
           'circle-color': 'transparent',
           'circle-stroke-width': 2,
           'circle-stroke-color': '#f2e6d0',
@@ -227,18 +216,15 @@ export default function NightMap({
       })
       instance.addLayer({
         id: 'night-vehicle',
-        type: 'circle',
+        type: 'symbol',
         source: 'night-vehicles',
-        paint: {
-          'circle-radius': 6,
-          'circle-color': ['case', ['==', ['get', 'status'], 'offline'], '#15191b', statusColor],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': [
-            'case',
-            ['==', ['get', 'status'], 'offline'],
-            '#f0b45f',
-            '#15191b',
-          ],
+        layout: {
+          'icon-image': ['get', 'image'],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 5, 0.85, 11, 1],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          // Vehicles of one city stack when zoomed out; the ones needing attention go on top.
+          'symbol-sort-key': ['match', ['get', 'status'], 'fault', 2, 'offline', 1, 0],
         },
       })
       instance.addLayer({
@@ -251,10 +237,38 @@ export default function NightMap({
           'text-font': labelFont,
           'text-size': 12,
           'text-anchor': 'left',
-          'text-offset': [0.9, 0],
+          'text-offset': [1.6, 0],
           'text-optional': true,
         },
         paint: { 'text-color': '#eceeec', 'text-halo-color': '#15191b', 'text-halo-width': 1.5 },
+      })
+      instance.addLayer({
+        id: 'night-district-name',
+        type: 'symbol',
+        source: 'night-district-names',
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-font': labelFont,
+          'text-size': 13,
+          'text-anchor': 'bottom-left',
+          // Zoomed out, a district shrinks to a point under its vehicles, so its name moves up.
+          'text-offset': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            7,
+            ['literal', [0, -1]],
+            10,
+            ['literal', [0, -0.3]],
+          ],
+          // Crowded names give way as the map zooms out; a district with an outage keeps its name.
+          'symbol-sort-key': ['-', 0, ['get', 'active']],
+        },
+        paint: {
+          'text-color': ['case', ['==', ['get', 'active'], 1], '#f5826f', '#f2e6d0'],
+          'text-halo-color': '#15191b',
+          'text-halo-width': 2,
+        },
       })
       instance.on('mousemove', 'night-vehicle', ({ features }) => {
         const feature = features?.[0]
@@ -340,7 +354,7 @@ export default function NightMap({
       map.easeTo({
         center: [target.lon, target.lat],
         zoom: Math.max(map.getZoom(), 12),
-        duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 500,
+        duration: reducedMotion() ? 0 : 500,
       })
   }, [map, queryClient, selectedId])
 
@@ -356,11 +370,14 @@ export default function NightMap({
     const focus = items.filter(({ id }) => id === districtId)
     const frame = `${focus.length ? districtId : ''}:${fitRequest}`
     if (fitted.current === frame || items.length === 0) return
+    const first = fitted.current === ''
     fitted.current = frame
     map.fitBounds(boundsOf(focus.length ? focus : items), {
       padding: 56,
       maxZoom: 14,
-      animate: false,
+      // The first view is simply there; after that the map travels, so the way stays clear.
+      animate: !first && !reducedMotion(),
+      duration: 900,
     })
   }, [districtId, districts.data, fitRequest, map, outages])
 
@@ -369,7 +386,11 @@ export default function NightMap({
       <div className="grid h-full place-items-center bg-card p-8 text-center text-[15px] text-muted-foreground">
         <p>
           {error} You can still{' '}
-          <Link to="/vehicles" className="text-foreground underline underline-offset-4">
+          <Link
+            viewTransition
+            to="/vehicles"
+            className="text-foreground underline underline-offset-4"
+          >
             browse vehicles
           </Link>
           .

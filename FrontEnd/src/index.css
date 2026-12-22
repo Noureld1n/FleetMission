@@ -8,6 +8,7 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --color-lamp: var(--lamp);
+  --color-idle: var(--idle);
   --color-live: var(--live);
   --color-fault: var(--fault);
   --color-critical: var(--critical);
@@ -77,7 +78,7 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.375rem;
+  --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -109,6 +110,7 @@
   --input: rgb(255 255 255 / 20%);
   --ring: #f2e6d0;
   --lamp: #f0b45f;
+  --idle: #b9c2c3;
   --live: #7fdba6;
   --charge: #82bdf0;
   --fault: #f5826f;
@@ -140,11 +142,63 @@
   }
 }
 
+/* Things that open above the page */
+.popup {
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+}
+.popup[data-starting-style],
+.popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+/* Page changes: the bars stay, the old page fades, the new one rises into place. */
+::view-transition {
+  background: var(--background);
+}
+::view-transition-group(*) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(root) {
+  animation: page-out 100ms ease-in both;
+}
+::view-transition-new(root) {
+  animation: page-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) 60ms both;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none;
+  }
+  .popup {
+    transition: none;
+  }
+}
+
 /* Night map chrome */
 .night-map .maplibregl-ctrl-group {
   background: var(--popover);
   box-shadow: none;
   border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
 }
 .night-map .maplibregl-ctrl-group button + button {
   border-top-color: var(--border);
@@ -164,7 +218,7 @@
 }
 .night-map .maplibregl-popup-content {
   padding: 8px 12px;
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--popover);
   color: var(--popover-foreground);
   font: 500 13px/1.4 var(--font-sans);

@@ -130,7 +130,7 @@ export function LoginPage() {
                 onChange={(event) => setEmail(event.target.value)}
                 aria-invalid={invalid.email}
                 aria-describedby={invalid.email ? 'email-error' : undefined}
-                className={`${fieldClass} h-11`}
+                className={`${fieldClass} h-12`}
               />
               {invalid.email && (
                 <p id="email-error" className="text-[13px] text-destructive">
@@ -152,12 +152,12 @@ export function LoginPage() {
                   onChange={(event) => setPassword(event.target.value)}
                   aria-invalid={invalid.password}
                   aria-describedby={invalid.password ? 'password-error' : undefined}
-                  className={`${fieldClass} h-11 w-full pr-11`}
+                  className={`${fieldClass} h-12 w-full pr-11`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((visible) => !visible)}
-                  className="absolute top-1 right-1 grid size-9 place-items-center rounded-lg text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute top-1.5 right-1.5 grid size-9 place-items-center rounded-lg text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -174,7 +174,7 @@ export function LoginPage() {
                 {error}
               </p>
             )}
-            <Button type="submit" disabled={submitting} className="h-11 text-[15px]">
+            <Button type="submit" disabled={submitting} className="h-12 text-[15px]">
               {submitting ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>

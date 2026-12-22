@@ -9,6 +9,7 @@ import {
   ROW_LIMIT,
   type BoardRow,
 } from '@/features/dashboards/lib/chargeBoard'
+import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
 import { useDistricts, useFleetSummary, useVehicleKinds } from '@/features/fleet/hooks/useFleetData'
 import { kindNames, shortRef } from '@/features/fleet/lib/labels'
 import { formatTime } from '@/shared/lib/format'
@@ -118,7 +119,7 @@ export function ChargeBoard() {
 
 function DistrictRow({ row, trackWidth }: { row: BoardRow; trackWidth: number }) {
   const labelled = row.vehicles.length <= LABELLED_ROW_MAX
-  const laneHeight = labelled ? 58 : 24
+  const laneHeight = labelled ? 70 : 24
   const lanes = useMemo(
     () =>
       assignLanes(
@@ -157,7 +158,7 @@ function DistrictRow({ row, trackWidth }: { row: BoardRow; trackWidth: number })
                 key={lane}
                 aria-hidden="true"
                 className="absolute inset-x-0 h-px bg-white/12"
-                style={{ top: lane * laneHeight + 12 }}
+                style={{ top: lane * laneHeight + 17 }}
               />
             ))}
           {trackWidth > 0 &&
@@ -168,12 +169,21 @@ function DistrictRow({ row, trackWidth }: { row: BoardRow; trackWidth: number })
                 style={{ left: `${vehicle.battery}%`, top: lanes[index] * laneHeight }}
               >
                 <Link
+                  viewTransition
                   to={`/vehicles/${vehicle.id}`}
                   title={`${vehicle.externalRef}, ${vehicle.status}, ${vehicle.battery}%`}
                   aria-label={`${kindNames[vehicle.kind]} ${vehicle.externalRef}, ${vehicle.status}, ${vehicle.battery}% battery`}
-                  className="flex flex-col items-center rounded-sm p-1.5 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex flex-col items-center rounded-lg px-1.5 py-1 transition-colors outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <StatusDot status={vehicle.status} className={labelled ? 'size-3' : 'size-2.5'} />
+                  {labelled ? (
+                    <VehicleBadge
+                      kind={vehicle.kind}
+                      status={vehicle.status}
+                      className="size-[26px] bg-background"
+                    />
+                  ) : (
+                    <StatusDot status={vehicle.status} />
+                  )}
                   {labelled && (
                     <span className="text-center whitespace-nowrap">
                       <span

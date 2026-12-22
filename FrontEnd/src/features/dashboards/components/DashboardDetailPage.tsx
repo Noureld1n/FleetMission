@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router'
+import { useBlocker, useNavigate, useParams } from 'react-router'
 import { Plus } from 'lucide-react'
 import { GridLayout, verticalCompactor, type Layout } from 'react-grid-layout'
 import 'react-grid-layout/css/styles.css'
@@ -24,7 +24,9 @@ import { ApiError } from '@/shared/api/http'
 import { formatDateTime } from '@/shared/lib/format'
 import type { DashboardResponse, WidgetType } from '@/shared/types/contracts'
 import { ConfirmDialog, EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
-import { fieldClass, labelClass, textButtonClass } from '@/shared/ui/field'
+import { BackLink } from '@/shared/ui/BackLink'
+import { SelectField, SwitchField } from '@/shared/ui/Controls'
+import { fieldClass, labelClass, panelClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { useToast } from '@/shared/ui/useToast'
 
@@ -151,7 +153,7 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
     try {
       await remove.mutateAsync(dashboard.id)
       toast({ kind: 'success', title: 'Dashboard deleted', description: saved.name })
-      void navigate('/dashboards', { replace: true })
+      void navigate('/dashboards', { replace: true, viewTransition: true })
     } catch (cause) {
       setDeleteError(
         cause instanceof ApiError
@@ -173,9 +175,7 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
   const access = saved.shared ? 'Shared with your team' : 'Only you can see this'
   return (
     <section>
-      <Link to="/dashboards" className={textButtonClass}>
-        Overview
-      </Link>
+      <BackLink to="/dashboards">Overview</BackLink>
       {editing ? (
         <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex min-w-0 flex-1 flex-wrap items-end gap-x-6 gap-y-3">
@@ -188,15 +188,9 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
                 className={fieldClass}
               />
             </label>
-            <label className="flex min-h-9 items-center gap-2.5 text-[15px]">
-              <input
-                type="checkbox"
-                checked={shared}
-                onChange={(event) => setShared(event.target.checked)}
-                className="size-5 accent-primary"
-              />
+            <SwitchField checked={shared} onChange={setShared}>
               Share with everyone in {user?.tenantName}
-            </label>
+            </SwitchField>
           </div>
           <div className="flex gap-3">
             <Button onClick={() => void save()} disabled={update.isPending || !isDirty}>
@@ -248,21 +242,20 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
           onSubmit={addWidget}
           className="mt-6 flex flex-wrap items-end gap-3 border-t border-border pt-5"
         >
-          <label className={labelClass}>
-            Add to this dashboard
-            <select
-              value={choice}
-              onChange={(event) => setChoice(event.target.value as WidgetType)}
-              className={`${fieldClass} w-52`}
-            >
-              {(Object.keys(widgetNames) as WidgetType[]).map((type) => (
-                <option key={type} value={type} disabled={type === 'map' && hasMap}>
-                  {widgetNames[type]}
-                  {type === 'map' && hasMap ? ' (already added)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Add to this dashboard"
+            value={choice}
+            onChange={(value) => setChoice(value as WidgetType)}
+            className="w-64"
+            options={(Object.keys(widgetNames) as WidgetType[]).map((type) => {
+              const taken = type === 'map' && hasMap
+              return {
+                value: type,
+                label: `${widgetNames[type]}${taken ? ' (already added)' : ''}`,
+                disabled: taken,
+              }
+            })}
+          />
           <Button type="submit" variant="outline">
             <Plus strokeWidth={2.5} />
             Add
@@ -276,7 +269,7 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
       )}
 
       {widgets.length === 0 ? (
-        <div className="mt-6 border-t border-border">
+        <div className={`mt-6 ${panelClass}`}>
           <EmptyState
             title="Nothing on this dashboard yet"
             description={
@@ -375,9 +368,7 @@ export function DashboardDetailPage() {
           }
           onRetry={missing ? undefined : () => void dashboard.refetch()}
         />
-        <Link to="/dashboards" className={textButtonClass}>
-          Overview
-        </Link>
+        <BackLink to="/dashboards">Overview</BackLink>
       </>
     )
   }

@@ -13,6 +13,7 @@ import {
   type CreateDistrictRequest,
 } from '@/features/fleet/api/fleetApi'
 import { queryKeys } from '@/shared/api/queryKeys'
+import type { DistrictResponse, VehicleResponse } from '@/shared/types/contracts'
 
 const LIVE_REFRESH_MS = 15_000
 const LARGE_FLEET = 500
@@ -36,9 +37,15 @@ export function useVehicleKinds() {
 }
 
 export function useVehicle(id: string) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: queryKeys.vehicle(id),
     queryFn: () => getVehicle(id),
+    // The fleet list usually has this vehicle already, so its page opens without a loading step.
+    placeholderData: () =>
+      queryClient
+        .getQueryData<VehicleResponse[]>(queryKeys.vehicleKinds())
+        ?.find((vehicle) => vehicle.id === id),
     enabled: Boolean(id),
     refetchInterval: LIVE_REFRESH_MS,
   })
@@ -53,8 +60,11 @@ export function useVehicleHistory(id: string, days: number) {
   })
 }
 
+const byName = (districts: DistrictResponse[]) =>
+  districts.toSorted((left, right) => left.name.localeCompare(right.name))
+
 export function useDistricts() {
-  return useQuery({ queryKey: queryKeys.districts(), queryFn: getDistricts })
+  return useQuery({ queryKey: queryKeys.districts(), queryFn: getDistricts, select: byName })
 }
 
 /** Battery history for the last 24 hours. */

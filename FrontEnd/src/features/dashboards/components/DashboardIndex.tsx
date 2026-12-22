@@ -6,8 +6,9 @@ import { useAuthStore } from '@/features/auth/store/authStore'
 import { useCreateDashboard, useDashboards } from '@/features/dashboards/hooks/useDashboards'
 import type { DashboardResponse } from '@/shared/types/contracts'
 import { ApiError } from '@/shared/api/http'
+import { SwitchField } from '@/shared/ui/Controls'
 import { ErrorState } from '@/shared/ui/Feedback'
-import { fieldClass } from '@/shared/ui/field'
+import { fieldClass, panelClass, rowClass } from '@/shared/ui/field'
 import { useToast } from '@/shared/ui/useToast'
 
 export function DashboardIndex() {
@@ -64,9 +65,9 @@ export function DashboardIndex() {
         )}
       </div>
 
-      <div className="mt-3 border-t border-border">
+      <div className={`mt-4 ${panelClass}`}>
         {creating && (
-          <form onSubmit={submit} className="grid gap-4 border-b border-border py-5">
+          <form onSubmit={submit} className="grid gap-4 border-b border-border p-4">
             <div className="grid gap-2">
               <label htmlFor="dashboard-name" className="text-[15px] font-semibold">
                 Dashboard name
@@ -88,15 +89,9 @@ export function DashboardIndex() {
                 </p>
               )}
             </div>
-            <label className="flex min-h-8 items-center gap-2.5 text-[15px]">
-              <input
-                type="checkbox"
-                checked={shared}
-                onChange={(event) => setShared(event.target.checked)}
-                className="size-5 accent-primary"
-              />
+            <SwitchField checked={shared} onChange={setShared}>
               Share with everyone in {user?.tenantName}
-            </label>
+            </SwitchField>
             <div className="flex gap-3">
               <Button type="submit" disabled={createDashboard.isPending}>
                 {createDashboard.isPending ? 'Creating…' : 'Create dashboard'}
@@ -114,7 +109,7 @@ export function DashboardIndex() {
             aria-label="Loading dashboards"
           />
         ) : dashboards.isError ? (
-          <div className="mt-4">
+          <div className="px-4">
             <ErrorState
               title="Dashboards could not load"
               description="Your saved dashboards did not arrive."
@@ -122,7 +117,7 @@ export function DashboardIndex() {
             />
           </div>
         ) : dashboards.data.length === 0 ? (
-          <p className="py-6 text-[15px] text-muted-foreground">
+          <p className="p-4 text-[15px] text-muted-foreground">
             {canCreate
               ? 'No dashboards yet. Create one to arrange your own map, charts and alerts.'
               : 'No dashboards yet. One appears here when an operator shares it with you.'}
@@ -130,10 +125,11 @@ export function DashboardIndex() {
         ) : (
           <ul>
             {dashboards.data.map((dashboard) => (
-              <li key={dashboard.id} className="border-b border-border">
+              <li key={dashboard.id} className="border-t border-border first:border-t-0">
                 <Link
+                  viewTransition
                   to={`/dashboards/${dashboard.id}`}
-                  className="flex items-center gap-4 py-3 outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+                  className={`flex items-center gap-4 px-4 py-3 ${rowClass}`}
                 >
                   <LayoutThumbnail widgets={dashboard.widgets} />
                   <span className="min-w-0">
@@ -175,7 +171,7 @@ function LayoutThumbnail({ widgets }: { widgets: DashboardResponse['widgets'] })
     <svg
       viewBox={`0 0 12 ${rows}`}
       preserveAspectRatio="none"
-      className="h-10 w-14 shrink-0 rounded-[3px] bg-card"
+      className="h-10 w-14 shrink-0 rounded-md bg-background"
       role="img"
       aria-label={`${widgets.length} ${widgets.length === 1 ? 'widget' : 'widgets'}`}
     >
@@ -187,7 +183,7 @@ function LayoutThumbnail({ widgets }: { widgets: DashboardResponse['widgets'] })
           width={widget.gridW}
           height={widget.gridH}
           vectorEffect="non-scaling-stroke"
-          className={`stroke-background ${widget.type === 'map' ? 'fill-lamp/80' : 'fill-[#4b575a]'}`}
+          className={`stroke-background ${widget.type === 'map' ? 'fill-lamp/80' : 'fill-white/20'}`}
           strokeWidth={2}
         />
       ))}

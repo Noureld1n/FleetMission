@@ -6,7 +6,7 @@ import { ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
 const severityRank = { critical: 0, warning: 1, info: 2 }
 
 export function OpenAlerts() {
-  const alerts = useAlerts({ limit: 5, status: 'open' })
+  const alerts = useAlerts({ limit: 4, status: 'open' })
   const items = [...(alerts.data?.items ?? [])].sort(
     (left, right) => severityRank[left.severity] - severityRank[right.severity],
   )
@@ -17,13 +17,14 @@ export function OpenAlerts() {
           Open alerts
         </h3>
         <Link
+          viewTransition
           to="/alerts"
           className="text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
           See all alerts
         </Link>
       </div>
-      <div className="mt-3 border-t border-border">
+      <div className="-mx-2 mt-2">
         {alerts.isPending ? (
           <RowsSkeleton rows={3} label="Loading alerts" />
         ) : alerts.isError ? (

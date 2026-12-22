@@ -18,7 +18,7 @@ A dark, quiet page led by a real map with lamp-lit streets, where vehicles are t
 | Token | Hex | Use |
 | --- | --- | --- |
 | `background` | `#15191b` | Page, header, map ground |
-| `card` | `#1c2224` | Row hover, inputs, loading blocks; not a default container |
+| `card` | `#1c2224` | Inputs, loading blocks, list panels (at 60%) |
 | `popover` | `#23292c` | Toasts, map popups and controls |
 | `foreground` | `#eceeec` | Text |
 | `muted-foreground` | `#9fabac` | Secondary text |
@@ -27,8 +27,8 @@ A dark, quiet page led by a real map with lamp-lit streets, where vehicles are t
 | `lamp` | `#f0b45f` | Active nav, warnings, offline, reserve battery |
 | `fault` | `#f5826f` | Critical, faulted vehicles, outages, errors |
 | `live` | `#7fdba6` | Active vehicles, live connection |
+| `idle` | `#b9c2c3` | Idle vehicles |
 | `charge` | `#82bdf0` | Charging, info |
-| idle grey | `#b9c2c3` | Idle vehicles |
 
 Map only: streets `#b98a4c` / `#7d6240` / `#4a4032` / `#2b2c2a` by road class, water `#163a4d` (see `features/map/lib/nightStyle.ts`).
 
@@ -43,18 +43,22 @@ Map only: streets `#b98a4c` / `#7d6240` / `#4a4032` / `#2b2c2a` by road class, w
 
 - Content width 1440px max; page padding 16px mobile, 32px from `sm`. The map band runs to the window edges.
 - 48px between stacked sections, 64px between columns, 12px vertical padding in list rows.
-- Radius 6px on controls, circles for vehicles. No shadows (map popup excepted), gradients or blur.
-- Lists are rows with thin dividers. Do not wrap content in cards.
-- Buttons 36px high; touch targets at least 24px.
+- Radius 10px on controls, 16px on panels, full on navigation and status chips, circles for vehicles. Shadows only on things that open above the page (menus, toasts, dialogs, map popups). No gradients or blur.
+- A list or set of figures sits on one panel (`panelClass`) with thin dividers between rows (`rowClass`). One panel per section, never nested, and no grids of cards.
+- Buttons 36px high, fields 40px; touch targets at least 24px.
 
 ### Components and patterns
 
 - `StatusDot` (`shared/ui`): color is the state; offline is also hollow and fault is also ringed, so state never relies on color alone.
+- `VehicleBadge` (`features/fleet/components`): the vehicle's type as an icon, its status as the color. Use it wherever a vehicle is listed. The drawings live in `features/fleet/lib/vehicleGlyphs.ts` and the map uses the same ones; a new vehicle type needs one path there.
+- `BatteryLevel` shows every battery figure; `AlertIcon` leads every alert.
+- Form controls come from `shared/ui/Controls`: `SelectField`, `SwitchField`, `Segmented` (a few choices), `StatusFilter`. No native `<select>` or checkbox.
 - `NightMap` (`features/map/components`) is the only map component; the overview, live map and dashboard widget all use it. Lazy-load it, and leave `cooperative` on when the page scrolls.
-- Shared pieces, use before writing new ones: `PageHeading`, `Pager`, `ConfirmDialog`, `RowsSkeleton`, `EmptyState`, `ErrorState`, `fieldClass`/`labelClass`/`textButtonClass` in `shared/ui`; `AlertRows` for compact alerts; `plural` and the date helpers in `shared/lib/format`; `kindNames` and `shortRef` in `features/fleet/lib/labels`.
+- Shared pieces, use before writing new ones: `PageHeading`, `BackLink`, `Pager`, `ConfirmDialog`, `RowsSkeleton`, `EmptyState`, `ErrorState`, `fieldClass`/`labelClass`/`textButtonClass` in `shared/ui`; `AlertRows` for compact alerts; `plural` and the date helpers in `shared/lib/format`; `kindNames` and `shortRef` in `features/fleet/lib/labels`.
 - Filters live in the URL (`?status=`, `?district=`) so views can be linked and survive a reload.
-- Navigation: 56px top bar from `md`, bottom tab bar on phones. Keep 112px bottom padding on phones so content clears it.
-- No decorative motion.
+- Navigation: 64px top bar from `md`, bottom tab bar on phones. Keep 112px bottom padding on phones so content clears it.
+- Motion answers an action, takes about 0.3 s (0.9 s for the map) and respects reduced motion: pages change with a view transition (the bars stay, the active tab slides, a vehicle's icon travels from the list to its page), menus and dialogs ease in, and the map travels to a chosen district. Nothing moves on its own.
+- Every in-app `Link` has the `viewTransition` prop. Routes are registered with the router in `app/router.tsx`; under a nested `<Routes>` that prop is silently ignored.
 - Every section handles its own loading, empty and error state, and each error has a retry.
 
 Every page follows these rules.

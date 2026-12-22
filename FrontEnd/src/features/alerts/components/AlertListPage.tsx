@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
+import { AlertIcon } from '@/features/alerts/components/AlertIcon'
 import { useAcknowledgeAlert, useAlerts, useResolveAlert } from '@/features/alerts/hooks/useAlerts'
 import { alertAge, alertTitle, severityPaint } from '@/features/alerts/lib/alertText'
 import { useAuthStore } from '@/features/auth/store/authStore'
@@ -12,8 +13,9 @@ import {
   AlertStatusSchema,
   type AlertResponse,
 } from '@/shared/types/contracts'
+import { Segmented, SelectField } from '@/shared/ui/Controls'
 import { ConfirmDialog, EmptyState, ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
-import { fieldClass, labelClass, textButtonClass } from '@/shared/ui/field'
+import { panelClass, textButtonClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { Pager } from '@/shared/ui/Pager'
 import { useCursorPages } from '@/shared/ui/useCursorPages'
@@ -66,7 +68,7 @@ export function AlertListPage() {
     const next = new URLSearchParams()
     if (nextStatus !== 'open') next.set('status', nextStatus || 'all')
     if (nextSeverity) next.set('severity', nextSeverity)
-    setParams(next, { replace: true })
+    setParams(next, { replace: true, preventScrollReset: true })
     pages.reset()
   }
 
@@ -101,36 +103,24 @@ export function AlertListPage() {
         description="Newest first. New alerts join the list as they are raised."
       />
       <div className="mt-6 flex flex-wrap items-end gap-3">
-        <label className={labelClass}>
-          Status
-          <select
-            value={status}
-            onChange={(event) => setFilters(event.target.value, severity)}
-            className={`${fieldClass} w-40`}
-          >
-            <option value="">All statuses</option>
-            {AlertStatusSchema.options.map((value) => (
-              <option key={value} value={value}>
-                {capitalize(value)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={labelClass}>
-          Severity
-          <select
-            value={severity}
-            onChange={(event) => setFilters(status, event.target.value)}
-            className={`${fieldClass} w-40`}
-          >
-            <option value="">All severities</option>
-            {AlertSeveritySchema.options.map((value) => (
-              <option key={value} value={value}>
-                {capitalize(value)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Segmented
+          label="Status"
+          value={status}
+          onChange={(value) => setFilters(value, severity)}
+          options={[
+            ...AlertStatusSchema.options.map((value) => ({ value, label: capitalize(value) })),
+            { value: '', label: 'All' },
+          ]}
+        />
+        <SelectField
+          label="Severity"
+          value={severity}
+          onChange={(value) => setFilters(status, value)}
+          options={[
+            { value: '', label: 'All severities' },
+            ...AlertSeveritySchema.options.map((value) => ({ value, label: capitalize(value) })),
+          ]}
+        />
         {(status !== 'open' || severity) && (
           <button type="button" onClick={() => setFilters('open', '')} className={textButtonClass}>
             Reset filters
@@ -138,7 +128,7 @@ export function AlertListPage() {
         )}
       </div>
 
-      <div className="mt-5 border-t border-border">
+      <div className={`mt-6 ${panelClass}`}>
         {alerts.isPending || strandedPage ? (
           <RowsSkeleton rows={5} label="Loading alerts" />
         ) : alerts.isError ? (
@@ -164,37 +154,42 @@ export function AlertListPage() {
               return (
                 <li
                   key={alert.id}
-                  className="flex flex-col gap-3 border-b border-border py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8"
+                  className="flex flex-col gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8 md:px-5"
                 >
-                  <div className="min-w-0">
-                    <h3 className="text-[15px] leading-snug font-medium">{alertTitle(alert)}</h3>
-                    <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
-                      <span className={`font-medium capitalize ${severityPaint[alert.severity]}`}>
-                        {alert.severity}
-                      </span>
-                      <span title={`Opened ${formatDateTime(alert.openedAt)}`}>
-                        {alertAge(alert)}
-                      </span>
-                      {alert.vehicleId && (
-                        <Link
-                          to={`/vehicles/${alert.vehicleId}`}
-                          className="underline underline-offset-4 hover:text-foreground"
-                        >
-                          {vehicle?.externalRef ?? 'Open vehicle'}
-                        </Link>
-                      )}
-                      {alert.districtId && (
-                        <Link
-                          to={`/map?district=${alert.districtId}`}
-                          className="underline underline-offset-4 hover:text-foreground"
-                        >
-                          {district ? `${district.name} on the map` : 'Open district on the map'}
-                        </Link>
-                      )}
-                    </p>
+                  <div className="flex min-w-0 gap-3.5">
+                    <AlertIcon alert={alert} />
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] leading-snug font-medium">{alertTitle(alert)}</h3>
+                      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+                        <span className={`font-medium capitalize ${severityPaint[alert.severity]}`}>
+                          {alert.severity}
+                        </span>
+                        <span title={`Opened ${formatDateTime(alert.openedAt)}`}>
+                          {alertAge(alert)}
+                        </span>
+                        {alert.vehicleId && (
+                          <Link
+                            viewTransition
+                            to={`/vehicles/${alert.vehicleId}`}
+                            className="underline underline-offset-4 hover:text-foreground"
+                          >
+                            {vehicle?.externalRef ?? 'Open vehicle'}
+                          </Link>
+                        )}
+                        {alert.districtId && (
+                          <Link
+                            viewTransition
+                            to={`/map?district=${alert.districtId}`}
+                            className="underline underline-offset-4 hover:text-foreground"
+                          >
+                            {district ? `${district.name} on the map` : 'Open district on the map'}
+                          </Link>
+                        )}
+                      </p>
+                    </div>
                   </div>
                   {canAct && alert.status !== 'resolved' && (
-                    <div className="flex shrink-0 gap-3">
+                    <div className="flex shrink-0 gap-2 pl-[3.125rem] sm:pl-0">
                       {alert.status === 'open' && (
                         <Button
                           variant="outline"

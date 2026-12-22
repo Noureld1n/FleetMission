@@ -38,7 +38,8 @@ public class TenantTransaction {
     }
 
     private Mono<Void> setTenant(UUID tenantId) {
-        return databaseClient.sql("SELECT set_config('app.tenant_id', :tenantId, true)")
+        // Superusers and owners can bypass RLS, so drop to app_runtime whatever login the pool uses.
+        return databaseClient.sql("SELECT set_config('app.tenant_id', :tenantId, true), set_config('role', 'app_runtime', true)")
                 .bind("tenantId", tenantId.toString())
                 .map((row, metadata) -> row.get(0, String.class))
                 .one()

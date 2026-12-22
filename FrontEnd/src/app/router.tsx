@@ -1,5 +1,12 @@
-import { lazy, Suspense } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { useEffect } from 'react'
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  Link,
+  Navigate,
+  Route,
+  RouterProvider,
+} from 'react-router'
 import { AppShell } from '@/app/AppShell'
 import { RequireAuth } from '@/app/RouteGuards'
 import { LoginPage } from '@/features/auth/components/LoginPage'
@@ -8,15 +15,24 @@ import { DashboardListPage } from '@/features/dashboards/components/DashboardLis
 import { DistrictsPage } from '@/features/fleet/components/DistrictsPage'
 import { VehicleListPage } from '@/features/fleet/components/VehicleListPage'
 import { RealtimeSession } from '@/features/realtime/RealtimeSession'
-import { PageSkeleton } from '@/shared/ui/Feedback'
 
-const MapRoute = lazy(() => import('@/features/map/MapRoute'))
-const VehicleDetailRoute = lazy(() => import('@/features/fleet/VehicleDetailRoute'))
-const DashboardDetailPage = lazy(() =>
+// Loaded by the router before it switches pages, so a page never opens on a loading state.
+const loadMap = () =>
+  import('@/features/map/MapRoute').then((module) => ({ Component: module.default }))
+const loadVehicle = () =>
+  import('@/features/fleet/VehicleDetailRoute').then((module) => ({ Component: module.default }))
+const loadDashboard = () =>
   import('@/features/dashboards/components/DashboardDetailPage').then((module) => ({
-    default: module.DashboardDetailPage,
-  })),
-)
+    Component: module.DashboardDetailPage,
+  }))
+
+function LoadingPage() {
+  return (
+    <main className="grid min-h-svh place-items-center text-[15px] text-muted-foreground">
+      Loading
+    </main>
+  )
+}
 
 function NotFoundPage() {
   return (
@@ -29,6 +45,7 @@ function NotFoundPage() {
           The address may be mistyped, or the page has moved.
         </p>
         <Link
+          viewTransition
           to="/dashboards"
           className="mt-4 inline-block text-[15px] underline underline-offset-4"
         >
@@ -39,46 +56,38 @@ function NotFoundPage() {
   )
 }
 
-export function AppRouter() {
-  return (
-    <Routes>
+// Registered with the router itself: under a nested <Routes>, links lose their page transitions.
+const router = createBrowserRouter(
+  createRoutesFromElements(
+    <Route HydrateFallback={LoadingPage}>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<RealtimeSession />}>
           <Route element={<AppShell />}>
             <Route index element={<Navigate to="/dashboards" replace />} />
             <Route path="dashboards" element={<DashboardListPage />} />
-            <Route
-              path="dashboards/:id"
-              element={
-                <Suspense fallback={<PageSkeleton rows={2} />}>
-                  <DashboardDetailPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="map"
-              element={
-                <Suspense fallback={<PageSkeleton />}>
-                  <MapRoute />
-                </Suspense>
-              }
-            />
+            <Route path="dashboards/:id" lazy={loadDashboard} />
+            <Route path="map" lazy={loadMap} />
             <Route path="vehicles" element={<VehicleListPage />} />
             <Route path="districts" element={<DistrictsPage />} />
-            <Route
-              path="vehicles/:id"
-              element={
-                <Suspense fallback={<PageSkeleton rows={2} />}>
-                  <VehicleDetailRoute />
-                </Suspense>
-              }
-            />
+            <Route path="vehicles/:id" lazy={loadVehicle} />
             <Route path="alerts" element={<AlertListPage />} />
           </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />
-    </Routes>
-  )
+    </Route>,
+  ),
+)
+
+export function AppRouter() {
+  // Fetched early, so the first visit to each is as quick as the next ones.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void Promise.allSettled([loadMap(), loadVehicle(), loadDashboard()]),
+      1500,
+    )
+    return () => window.clearTimeout(timer)
+  }, [])
+  return <RouterProvider router={router} />
 }

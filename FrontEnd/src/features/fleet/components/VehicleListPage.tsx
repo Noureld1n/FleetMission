@@ -1,24 +1,27 @@
-import { Link, useSearchParams } from 'react-router'
-import { useDistricts, useVehicles } from '@/features/fleet/hooks/useFleetData'
-import { kindNames } from '@/features/fleet/lib/labels'
+import { Link, useSearchParams, useViewTransitionState } from 'react-router'
+import { BatteryLevel } from '@/features/fleet/components/BatteryLevel'
+import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
+import { useDistricts, useVehicleKinds, useVehicles } from '@/features/fleet/hooks/useFleetData'
+import { districtOptions, kindNames, shortRef } from '@/features/fleet/lib/labels'
 import { capitalize, plural } from '@/shared/lib/format'
 import { VehicleStatusSchema, type VehicleResponse } from '@/shared/types/contracts'
+import { SelectField, StatusFilter } from '@/shared/ui/Controls'
 import { EmptyState, ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
-import { fieldClass, labelClass, textButtonClass } from '@/shared/ui/field'
+import { panelClass, rowClass, textButtonClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { Pager } from '@/shared/ui/Pager'
-import { StatusDot } from '@/shared/ui/StatusDot'
 import { useCursorPages } from '@/shared/ui/useCursorPages'
 
 const PAGE_SIZE = 50
 const rowGrid =
-  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 md:grid-cols-[minmax(0,2fr)_1fr_1fr_1.5fr_5rem]'
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 md:grid-cols-[minmax(0,2fr)_1fr_1fr_1.5fr_8rem]'
 
 export function VehicleListPage() {
   const [params, setParams] = useSearchParams()
   const status = VehicleStatusSchema.safeParse(params.get('status')).data
   const districtId = params.get('district') ?? undefined
   const districts = useDistricts()
+  const fleet = useVehicleKinds()
   const pages = useCursorPages()
   const vehicles = useVehicles({
     status,
@@ -27,6 +30,9 @@ export function VehicleListPage() {
     limit: PAGE_SIZE,
   })
   const items = vehicles.data?.items
+  const inDistrict = fleet.data?.filter(
+    (vehicle) => !vehicle.retiredAt && (!districtId || vehicle.homeDistrictId === districtId),
+  )
   const more = pages.hasPrevious || Boolean(vehicles.data?.nextCursor)
   const districtName = districts.data?.find(({ id }) => id === districtId)?.name
 
@@ -34,7 +40,7 @@ export function VehicleListPage() {
     const next = new URLSearchParams(params)
     if (value) next.set(name, value)
     else next.delete(name)
-    setParams(next, { replace: true })
+    setParams(next, { replace: true, preventScrollReset: true })
     pages.reset()
   }
 
@@ -46,11 +52,10 @@ export function VehicleListPage() {
 
   const noun = status ? `${status} vehicle` : 'vehicle'
   const place = districtName ? ` in ${districtName}` : ''
-  const headline = !items
-    ? 'Vehicles'
-    : more
-      ? `${capitalize(noun)}s${place}`
-      : `${plural(items.length, noun)}${place}`
+  const total = more
+    ? inDistrict?.filter((vehicle) => !status || vehicle.status === status).length
+    : items?.length
+  const headline = total == null ? 'Vehicles' : `${plural(total, noun)}${place}`
 
   return (
     <section>
@@ -59,41 +64,25 @@ export function VehicleListPage() {
         description={more ? `Shown ${PAGE_SIZE} at a time.` : undefined}
       />
       <div className="mt-6 flex flex-wrap items-end gap-3">
-        <label className={labelClass}>
-          Status
-          <select
-            value={status ?? ''}
-            onChange={(event) => setFilter('status', event.target.value)}
-            className={`${fieldClass} w-40`}
-          >
-            <option value="">All statuses</option>
-            {VehicleStatusSchema.options.map((value) => (
-              <option key={value} value={value}>
-                {capitalize(value)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={labelClass}>
-          District
-          <select
-            value={districtId ?? ''}
-            onChange={(event) => setFilter('district', event.target.value)}
-            className={`${fieldClass} w-44`}
-          >
-            <option value="">All districts</option>
-            {districts.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label="District"
+          value={districtId ?? ''}
+          options={districtOptions(districts.data)}
+          onChange={(value) => setFilter('district', value)}
+          className="w-52"
+        />
+        <div className="py-0.5">
+          <StatusFilter
+            value={status}
+            statuses={inDistrict?.map((vehicle) => vehicle.status)}
+            onChange={(value) => setFilter('status', value ?? '')}
+          />
+        </div>
         {(status || districtId) && (
           <button
             type="button"
             onClick={() => {
-              setParams({}, { replace: true })
+              setParams({}, { replace: true, preventScrollReset: true })
               pages.reset()
             }}
             className={textButtonClass}
@@ -112,7 +101,7 @@ export function VehicleListPage() {
         )}
       </div>
 
-      <div className="mt-5 border-t border-border">
+      <div className={`mt-6 ${panelClass}`}>
         {vehicles.isPending ? (
           <RowsSkeleton rows={6} label="Loading vehicles" />
         ) : vehicles.isError ? (
@@ -134,7 +123,7 @@ export function VehicleListPage() {
           <>
             <div
               aria-hidden="true"
-              className={`hidden border-b border-border py-2 text-[13px] text-muted-foreground md:grid ${rowGrid}`}
+              className={`hidden px-5 py-3 text-[13px] text-muted-foreground md:grid ${rowGrid}`}
             >
               <span>Vehicle</span>
               <span>Type</span>
@@ -144,31 +133,11 @@ export function VehicleListPage() {
             </div>
             <ul>
               {vehicles.data.items.map((vehicle) => (
-                <li key={vehicle.id} className="border-b border-border">
-                  <Link
-                    to={`/vehicles/${vehicle.id}`}
-                    className={`py-3 text-[15px] outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${rowGrid}`}
-                  >
-                    <span className="truncate font-medium">{vehicle.externalRef}</span>
-                    <span className="hidden text-muted-foreground md:block">
-                      {kindNames[vehicle.kind]}
-                    </span>
-                    <span className="flex items-center gap-2">
-                      <StatusDot status={vehicle.status} />
-                      {capitalize(vehicle.status)}
-                    </span>
-                    <span className="truncate text-[13px] text-muted-foreground md:text-[15px]">
-                      <span className="md:hidden">{kindNames[vehicle.kind]}, </span>
-                      {homeOf(vehicle)}
-                    </span>
-                    <span className="text-right text-[13px] tabular-nums md:text-[15px]">
-                      {vehicle.latestState?.battery == null ? (
-                        <span className="text-muted-foreground">No reading</span>
-                      ) : (
-                        `${vehicle.latestState.battery}%`
-                      )}
-                    </span>
-                  </Link>
+                <li
+                  key={vehicle.id}
+                  className="border-t border-border first:border-t-0 md:first:border-t"
+                >
+                  <VehicleRow vehicle={vehicle} home={homeOf(vehicle)} />
                 </li>
               ))}
             </ul>
@@ -181,5 +150,39 @@ export function VehicleListPage() {
         busy={vehicles.isFetching}
       />
     </section>
+  )
+}
+
+function VehicleRow({ vehicle, home }: { vehicle: VehicleResponse; home: string }) {
+  const to = `/vehicles/${vehicle.id}`
+  const opening = useViewTransitionState(to)
+  return (
+    <Link viewTransition to={to} className={`px-4 py-3 text-[15px] md:px-5 ${rowGrid} ${rowClass}`}>
+      <span className="flex min-w-0 items-center gap-3.5">
+        <VehicleBadge
+          kind={vehicle.kind}
+          status={vehicle.status}
+          transitionName={opening ? 'vehicle-icon' : undefined}
+        />
+        <span className="min-w-0">
+          <span className="block truncate font-medium">
+            <span className="md:hidden">
+              {kindNames[vehicle.kind]} {shortRef(vehicle.externalRef)}
+            </span>
+            <span className="hidden md:inline">{vehicle.externalRef}</span>
+          </span>
+          <span className="block truncate text-[13px] text-muted-foreground md:hidden">
+            {capitalize(vehicle.status)}
+            {home && `, ${home}`}
+          </span>
+        </span>
+      </span>
+      <span className="hidden text-muted-foreground md:block">{kindNames[vehicle.kind]}</span>
+      <span className="hidden md:block">{capitalize(vehicle.status)}</span>
+      <span className="hidden truncate text-muted-foreground md:block">{home}</span>
+      <span className="justify-self-end">
+        <BatteryLevel value={vehicle.latestState?.battery} />
+      </span>
+    </Link>
   )
 }

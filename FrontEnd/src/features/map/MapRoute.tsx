@@ -3,12 +3,14 @@ import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useOutageDistricts } from '@/features/alerts/hooks/useAlerts'
 import { useAuthStore } from '@/features/auth/store/authStore'
+import { BatteryLevel } from '@/features/fleet/components/BatteryLevel'
+import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
 import {
   useDistricts,
   useRestoreVehicleActive,
   useVehicleKinds,
 } from '@/features/fleet/hooks/useFleetData'
-import { kindNames, shortRef } from '@/features/fleet/lib/labels'
+import { districtOptions, kindNames, shortRef } from '@/features/fleet/lib/labels'
 import NightMap from '@/features/map/components/NightMap'
 import { useTriggerOutage } from '@/features/map/hooks/useScenario'
 import { mergeVehicles, type MapVehicle } from '@/features/map/lib/mapData'
@@ -16,14 +18,14 @@ import { useMapStore } from '@/features/map/store/mapStore'
 import { useRealtimeStore } from '@/features/realtime/store/realtimeStore'
 import { ApiError } from '@/shared/api/http'
 import { capitalize, formatElapsed, plural } from '@/shared/lib/format'
-import { VehicleStatusSchema, type VehicleStatus } from '@/shared/types/contracts'
+import { VehicleStatusSchema } from '@/shared/types/contracts'
+import { SelectField, StatusFilter } from '@/shared/ui/Controls'
 import { ConfirmDialog, ErrorState } from '@/shared/ui/Feedback'
-import { fieldClass, labelClass, textButtonClass } from '@/shared/ui/field'
+import { textButtonClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { StatusDot } from '@/shared/ui/StatusDot'
 import { useToast } from '@/shared/ui/useToast'
 
-const statusOrder: VehicleStatus[] = ['active', 'idle', 'charging', 'offline', 'fault']
 // Beside the panel the page does not scroll, so the wheel can zoom the map directly.
 const besidePanel = window.matchMedia('(min-width: 1024px)').matches
 
@@ -39,21 +41,23 @@ export default function MapRoute() {
   const mapStatus = useRealtimeStore((state) => state.mapStatus)
   const selectedId = useMapStore((state) => state.selectedVehicleId)
   const setSelected = useMapStore((state) => state.setSelectedVehicle)
-  const selectedUpdate = useMapStore((state) => state.vehicles[state.selectedVehicleId ?? ''])
+  const live = useMapStore((state) => state.vehicles)
   const lastError = useMapStore((state) => state.lastError)
   const setLastError = useMapStore((state) => state.setLastError)
 
   const district = districts.data?.find(({ id }) => id === districtId)
-  const inArea = (vehicles.data ?? []).filter(
-    (vehicle) => !vehicle.retiredAt && (!districtId || vehicle.homeDistrictId === districtId),
+  // Counts use the same merged data as the dots, so a button never promises a vehicle the map hides.
+  const placed = new Map(
+    mergeVehicles(vehicles.data ?? [], live).map((vehicle) => [vehicle.id, vehicle]),
   )
+  const inArea = (vehicles.data ?? [])
+    .filter(
+      (vehicle) => !vehicle.retiredAt && (!districtId || vehicle.homeDistrictId === districtId),
+    )
+    .map((vehicle) => ({ ...vehicle, status: placed.get(vehicle.id)?.status ?? vehicle.status }))
   const matching = status ? inArea.filter((vehicle) => vehicle.status === status) : inArea
-  const unplaced = matching.filter((vehicle) => vehicle.latestState?.lat == null).length
-  const selectedRecord = vehicles.data?.find(({ id }) => id === selectedId)
-  const selected = mergeVehicles(
-    selectedRecord ? [selectedRecord] : [],
-    selectedUpdate ? { [selectedUpdate.vehicleId]: selectedUpdate } : {},
-  ).at(0)
+  const unplaced = matching.filter((vehicle) => !placed.has(vehicle.id)).length
+  const selected = placed.get(selectedId ?? '')
 
   function setFilter(name: 'district' | 'status', value: string | undefined) {
     setParams(
@@ -63,7 +67,7 @@ export default function MapRoute() {
         else next.delete(name)
         return next
       },
-      { replace: true },
+      { replace: true, preventScrollReset: true },
     )
   }
 
@@ -73,7 +77,7 @@ export default function MapRoute() {
     : `${plural(matching.length, status ? `${status} vehicle` : 'vehicle')}${place}`
 
   return (
-    <div className="relative left-1/2 -mt-8 grid w-screen max-w-[100vw] -translate-x-1/2 lg:-mb-16 lg:h-[calc(100svh-3.5rem-1px)] lg:grid-cols-[25rem_minmax(0,1fr)]">
+    <div className="relative left-1/2 -mt-8 grid w-screen max-w-[100vw] -translate-x-1/2 lg:-mb-16 lg:h-[calc(100svh-4rem-1px)] lg:grid-cols-[25rem_minmax(0,1fr)]">
       <div className="contents lg:block lg:overflow-y-auto lg:border-r lg:border-border lg:px-8 lg:py-8">
         <div className="px-4 py-7 sm:px-8 lg:p-0">
           <PageHeading title={headline} />
@@ -107,21 +111,15 @@ export default function MapRoute() {
             </p>
           )}
 
-          <label className={`mt-6 ${labelClass}`}>
-            District
-            <select
+          <div className="mt-6">
+            <SelectField
+              label="District"
               value={district?.id ?? ''}
-              onChange={(event) => setFilter('district', event.target.value)}
-              className={fieldClass}
-            >
-              <option value="">All districts</option>
-              {districts.data?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={districtOptions(districts.data)}
+              onChange={(value) => setFilter('district', value)}
+              className="w-full"
+            />
+          </div>
           {districts.isError && (
             <p className="mt-2 text-[13px] text-lamp">
               Districts could not load.{' '}
@@ -134,22 +132,12 @@ export default function MapRoute() {
               </button>
             </p>
           )}
-          <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Show only one status">
-            {statusOrder.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={status === value}
-                onClick={() => setFilter('status', status === value ? undefined : value)}
-                className="flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[14px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:text-foreground"
-              >
-                <StatusDot status={value} />
-                {capitalize(value)}
-                <span className="font-semibold text-foreground tabular-nums">
-                  {inArea.filter((vehicle) => vehicle.status === value).length}
-                </span>
-              </button>
-            ))}
+          <div className="mt-4">
+            <StatusFilter
+              value={status}
+              statuses={inArea.map((vehicle) => vehicle.status)}
+              onChange={(value) => setFilter('status', value)}
+            />
           </div>
           <div className="mt-2 flex gap-5">
             <button
@@ -163,7 +151,7 @@ export default function MapRoute() {
               <button
                 type="button"
                 className={textButtonClass}
-                onClick={() => setParams({}, { replace: true })}
+                onClick={() => setParams({}, { replace: true, preventScrollReset: true })}
               >
                 Clear filters
               </button>
@@ -241,15 +229,19 @@ function SelectedVehicle({
 
   return (
     <section aria-labelledby="selected-heading" className="border-t border-border pt-5">
-      <div className="flex items-baseline justify-between gap-4">
-        <h3 id="selected-heading" className="text-lg leading-tight font-semibold">
+      <div className="flex items-center justify-between gap-4">
+        <h3
+          id="selected-heading"
+          className="flex items-center gap-3 text-lg leading-tight font-semibold"
+        >
+          {record && <VehicleBadge kind={record.kind} status={status} className="size-10" />}
           {name}
         </h3>
         <button type="button" onClick={onClear} className={`${textButtonClass} min-h-6`}>
           Deselect
         </button>
       </div>
-      <dl className="mt-3 grid grid-cols-3 gap-4 text-[15px]">
+      <dl className="mt-3 flex flex-wrap gap-x-7 gap-y-3 text-[15px]">
         <div>
           <dt className="text-[13px] text-muted-foreground">Status</dt>
           <dd className="mt-1 flex items-center gap-2 font-medium">
@@ -260,7 +252,7 @@ function SelectedVehicle({
         <div>
           <dt className="text-[13px] text-muted-foreground">Battery</dt>
           <dd className="mt-1 font-medium tabular-nums">
-            {battery == null ? 'Unknown' : `${battery}%`}
+            <BatteryLevel value={battery} />
           </dd>
         </div>
         <div>
@@ -284,7 +276,7 @@ function SelectedVehicle({
             Restore to active
           </Button>
         )}
-        <Link to={`/vehicles/${id}`} className={textButtonClass}>
+        <Link viewTransition to={`/vehicles/${id}`} className={textButtonClass}>
           Open history
         </Link>
       </div>
@@ -349,20 +341,16 @@ function OutageControl({
             : `Simulate an outage in ${district.name}.`}
       </p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className={labelClass}>
-          Duration
-          <select
-            value={minutes}
-            onChange={(event) => setMinutes(Number(event.target.value))}
-            className={`${fieldClass} w-36`}
-          >
-            {[1, 2, 5, 15].map((value) => (
-              <option key={value} value={value}>
-                {plural(value, 'minute')}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label="Duration"
+          value={String(minutes)}
+          onChange={(value) => setMinutes(Number(value))}
+          options={[1, 2, 5, 15].map((value) => ({
+            value: String(value),
+            label: plural(value, 'minute'),
+          }))}
+          className="w-36"
+        />
         <Button
           variant="destructive"
           disabled={!district}

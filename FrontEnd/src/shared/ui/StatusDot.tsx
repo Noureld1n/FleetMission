@@ -2,7 +2,7 @@ import type { VehicleStatus } from '@/shared/types/contracts'
 
 const paint: Record<VehicleStatus, string> = {
   active: 'bg-live',
-  idle: 'bg-[#b9c2c3]',
+  idle: 'bg-idle',
   charging: 'bg-charge',
   offline: 'border-2 border-lamp bg-background',
   fault: 'bg-fault outline-1 outline-offset-1 outline-fault',

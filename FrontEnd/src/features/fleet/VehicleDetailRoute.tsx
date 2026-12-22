@@ -1,14 +1,17 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { useParams } from 'react-router'
 import {
+  Area,
   CartesianGrid,
   Line,
-  LineChart,
+  ComposedChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
+import { BatteryLevel } from '@/features/fleet/components/BatteryLevel'
+import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
 import { useDistricts, useVehicle, useVehicleHistory } from '@/features/fleet/hooks/useFleetData'
 import { kindNames, shortRef } from '@/features/fleet/lib/labels'
 import { ApiError } from '@/shared/api/http'
@@ -19,8 +22,10 @@ import {
   formatElapsed,
   formatTime,
 } from '@/shared/lib/format'
+import { BackLink } from '@/shared/ui/BackLink'
+import { Segmented } from '@/shared/ui/Controls'
 import { EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
-import { fieldClass, textButtonClass } from '@/shared/ui/field'
+import { panelClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { StatusDot } from '@/shared/ui/StatusDot'
 
@@ -45,9 +50,7 @@ export default function VehicleDetailRoute() {
           }
           onRetry={missing ? undefined : () => void vehicle.refetch()}
         />
-        <Link to="/vehicles" className={textButtonClass}>
-          All vehicles
-        </Link>
+        <BackLink to="/vehicles">All vehicles</BackLink>
       </>
     )
   }
@@ -58,8 +61,8 @@ export default function VehicleDetailRoute() {
   const home = !item.homeDistrictId
     ? 'None'
     : (district?.name ?? (districts.isPending ? 'Loading' : 'Unavailable'))
-  const facts = [
-    ['Battery', latest?.battery == null ? 'No reading' : `${latest.battery}%`],
+  const facts: [string, ReactNode][] = [
+    ['Battery', <BatteryLevel value={latest?.battery} />],
     ['Speed', latest?.speed == null ? 'No reading' : `${Math.round(latest.speed)} km/h`],
     ['Heading', latest?.heading == null ? 'No reading' : `${Math.round(latest.heading)}°`],
     [
@@ -73,10 +76,14 @@ export default function VehicleDetailRoute() {
 
   return (
     <section>
-      <Link to="/vehicles" className={textButtonClass}>
-        All vehicles
-      </Link>
-      <div className="mt-2">
+      <BackLink to="/vehicles">All vehicles</BackLink>
+      <div className="mt-3 flex items-center gap-5">
+        <VehicleBadge
+          kind={item.kind}
+          status={item.status}
+          className="size-16"
+          transitionName="vehicle-icon"
+        />
         <PageHeading
           title={`${kindNames[item.kind]} ${shortRef(item.externalRef)}`}
           description={item.externalRef}
@@ -95,11 +102,13 @@ export default function VehicleDetailRoute() {
               : 'Has not reported yet'}
         </span>
       </p>
-      <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-5 border-y border-border py-5 sm:grid-cols-3 lg:grid-cols-5">
+      <dl
+        className={`mt-7 grid grid-cols-2 gap-x-8 gap-y-6 p-5 sm:grid-cols-3 lg:grid-cols-5 lg:px-6 ${panelClass}`}
+      >
         {facts.map(([label, value]) => (
           <div key={label}>
             <dt className="text-[13px] text-muted-foreground">{label}</dt>
-            <dd className="mt-1 text-[15px] font-medium tabular-nums">{value}</dd>
+            <dd className="mt-1 text-[15px] font-medium">{value}</dd>
           </div>
         ))}
       </dl>
@@ -120,18 +129,21 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
         <h3 id="history-heading" className="text-lg leading-tight font-semibold">
           Average battery
         </h3>
-        <select
-          aria-label="Period"
-          value={days}
-          onChange={(event) => setDays(Number(event.target.value))}
-          className={fieldClass}
-        >
-          <option value={1}>Last 24 hours</option>
-          <option value={7}>Last 7 days</option>
-        </select>
+        <Segmented
+          label="Period"
+          value={String(days)}
+          onChange={(value) => setDays(Number(value))}
+          options={[
+            { value: '1', label: 'Last 24 hours' },
+            { value: '7', label: 'Last 7 days' },
+          ]}
+        />
       </div>
       {history.isPending ? (
-        <div className="mt-5 h-72 bg-card motion-safe:animate-pulse" aria-label="Loading history" />
+        <div
+          className="mt-4 h-80 rounded-2xl bg-card motion-safe:animate-pulse"
+          aria-label="Loading history"
+        />
       ) : history.isError ? (
         <ErrorState
           title="Battery history could not load"
@@ -148,9 +160,13 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
           }
         />
       ) : (
-        <div className="mt-5 h-72" role="img" aria-label="Chart of battery level over time">
+        <div
+          className={`mt-4 h-80 p-4 pr-5 ${panelClass}`}
+          role="img"
+          aria-label="Chart of battery level over time"
+        >
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={points} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <ComposedChart data={points} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
               <CartesianGrid stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="time"
@@ -181,9 +197,19 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
                 contentStyle={{
                   background: 'var(--popover)',
                   border: '1px solid var(--border)',
-                  borderRadius: 6,
+                  borderRadius: 10,
                   fontSize: 13,
                 }}
+              />
+              <Area
+                type="monotone"
+                dataKey="batteryAverage"
+                stroke="none"
+                fill="var(--lamp)"
+                fillOpacity={0.1}
+                tooltipType="none"
+                isAnimationActive={false}
+                connectNulls
               />
               <Line
                 type="monotone"
@@ -194,7 +220,7 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
                 isAnimationActive={false}
                 connectNulls
               />
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}

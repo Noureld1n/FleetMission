@@ -1,4 +1,4 @@
-import type { VehicleResponse } from '@/shared/types/contracts'
+import type { DistrictResponse, VehicleResponse } from '@/shared/types/contracts'
 
 export const kindNames: Record<VehicleResponse['kind'], string> = {
   drone: 'Drone',
@@ -10,4 +10,11 @@ export const kindNames: Record<VehicleResponse['kind'], string> = {
 export function shortRef(externalRef: string): string {
   const parts = externalRef.split('-')
   return parts.length > 2 ? parts.slice(-2).join('-') : externalRef
+}
+
+export function districtOptions(districts: DistrictResponse[] = []) {
+  return [
+    { value: '', label: 'All districts' },
+    ...districts.map(({ id, name }) => ({ value: id, label: name })),
+  ]
 }
