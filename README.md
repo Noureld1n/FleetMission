@@ -8,11 +8,13 @@ The project is built to show backend depth (a fully reactive pipeline, database-
 
 ## Features
 
-- **Live map** with vehicles streamed over a WebSocket, filtered to what the current viewport needs, and clustered when zoomed out.
+- **Live map** with vehicles streamed over a WebSocket and filtered to what the current viewport needs. Each vehicle shows its type as an icon (drone, scooter, or EV charger) and its status as the color. Fleets of more than 300 vehicles are grouped into counts when zoomed out.
+- **District and status filters** that live in the URL, so a filtered view can be linked and survives a reload.
 - **Streaming fleet metrics and alerts** pushed over Server-Sent Events, with resume after reconnect.
 - **Customizable dashboards**: draggable, resizable widgets (map, live chart, status tiles, alert list), private or shared with the tenant.
 - **Multi-tenancy**: demo tenants whose data never mixes, enforced by PostgreSQL row-level security rather than application code alone.
-- **Role-based access**: viewers read, operators also edit dashboards, act on alerts, and trigger the demo outage scenario.
+- **Animated page changes** using the browser's View Transitions, turned off for people who prefer reduced motion.
+- **Role-based access**: viewers read, operators also edit dashboards, add districts, act on alerts, and trigger the demo outage scenario.
 - **Machine ingestion**: a per-tenant API-key endpoint that accepts batched telemetry.
 
 ## Architecture
@@ -32,7 +34,7 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 ### Key design decisions
 
 - **Reactive end to end.** Spring WebFlux with R2DBC and reactive Redis; ingestion buffers events and writes them to the database in batches.
-- **Tenant isolation in the database.** Row-level security on every tenant-owned table, with the tenant set per transaction. Pre-login lookups go through narrow security-definer functions.
+- **Tenant isolation in the database.** Row-level security on every tenant-owned table, with the tenant set per transaction. The same step switches to the non-owner `app_runtime` role, so the policies apply even when the connection pool signs in as a superuser. Pre-login lookups go through narrow security-definer functions.
 - **Viewport filtering by tiles.** Vehicles are indexed by map tile, so each connection receives only updates for the tiles it can see.
 - **Snapshot then deltas, with sequence numbers.** Each vehicle update carries a per-vehicle sequence number, so the client keeps only the newest and stale messages are ignored.
 - **Conflation for slow clients.** Each connection keeps only the latest update per vehicle instead of queueing every one.
@@ -44,8 +46,8 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 | --- | --- |
 | Backend | Java, Spring Boot (WebFlux), R2DBC, Spring Security with JWT, Flyway, Micrometer |
 | Data | PostgreSQL with TimescaleDB and PostGIS, Redis |
-| Frontend | React, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, Zustand, React Router |
-| Map and charts | MapLibre GL JS, uPlot, react-grid-layout |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Base UI, TanStack Query, Zustand, React Router |
+| Map and charts | MapLibre GL JS, uPlot, Recharts, react-grid-layout |
 | Testing | JUnit with Testcontainers (backend), Vitest (frontend) |
 
 ## Repository layout
@@ -85,7 +87,7 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 │       │   │   │   ├── EventStreamService.java       Builds the SSE event flow
 │       │   │   │   ├── ScenarioService.java          Outage scenario logic
 │       │   │   │   ├── VehicleStatusService.java     Restores a faulted vehicle and resolves its outage alert
-│       │   │   │   └── TenantTransaction.java        Runs work in a transaction that sets the tenant first
+│       │   │   │   └── TenantTransaction.java        Runs work in a transaction that sets the tenant and runtime role first
 │       │   │   ├── repository/             Data access
 │       │   │   │   ├── DomainRepository.java         Fleet data, alerts, dashboards (PostgreSQL)
 │       │   │   │   ├── IdentityRepository.java       Users, API keys, and the pre-login lookups
@@ -127,37 +129,40 @@ Three channels carry data to the browser: REST for ordinary requests, a WebSocke
 ├── DataBase/                               SQL run outside the application
 │   ├── bootstrap.sql                       One-time setup, run as a superuser before the backend starts
 │   ├── V1__initial_schema.sql              Initial schema script
-│   ├── demo_seed.sql                       Demo data
+│   ├── demo_seed.sql                       Demo accounts, districts, vehicles, telemetry, alerts, and dashboards
 │   └── refresh_demo_aggregates.sql         Refreshes the continuous aggregates after seeding
+│
+├── Docs/                                   Design, data model, API, and implementation documents
+├── CLAUDE.md                               Design system and UI rules
 │
 └── FrontEnd/                               React + TypeScript single-page app (Vite)
     ├── index.html
     ├── package.json                        Scripts and dependencies
     ├── vite.config.ts                      Build and dev-server configuration
     ├── components.json                     shadcn/ui configuration
-    ├── .env                                Backend and map-style addresses
+    ├── .env.example                        Template for .env (backend and map-style addresses)
     ├── public/                             Static icons
     └── src/
         ├── main.tsx, App.tsx, index.css    Entry point and global styles
         ├── app/                            Application shell
         │   ├── AppShell.tsx                Top bar, phone tab bar, connection indicator
-        │   ├── router.tsx                  Route table
+        │   ├── router.tsx                  Routes, registered directly with the router so page transitions work
         │   ├── RouteGuards.tsx             Sign-in check for routes
         │   ├── providers.tsx               Query client, toasts, realtime session
         │   └── queryClient.ts              TanStack Query defaults
         ├── features/                       One folder per feature (api, components, hooks, store)
         │   ├── auth/                       Login page, auth store, login and current-user calls
         │   ├── dashboards/                 Overview and dashboard detail pages, widgets, dashboard queries and mutations
-        │   ├── fleet/                      Vehicle list and detail, districts page, fleet queries
+        │   ├── fleet/                      Vehicle list and detail, districts page, vehicle icons, fleet queries
         │   ├── alerts/                     Alerts page, compact alert rows, alert queries and actions
         │   ├── metrics/                    Streaming fleet chart (uPlot)
-        │   ├── map/                        Live map route, the shared NightMap component, WebSocket client, map store, map styling
+        │   ├── map/                        Live map route, the shared NightMap component, WebSocket client, map store, map styling, vehicle marker images
         │   └── realtime/                   SSE client, connection-status store, map socket context, session that owns both connections
         ├── shared/
         │   ├── api/                        HTTP client (token, error mapping), paging helper, and query keys
         │   ├── lib/format.ts              Dates, durations, and plurals
         │   ├── types/contracts.ts          zod schemas mirroring the backend responses and messages
-        │   └── ui/                         Loading, empty and error states, toasts, page heading, status dot, form styles, pager
+        │   └── ui/                         Loading, empty and error states, toasts, page heading, form controls, status dot, shared styles, pager
         ├── components/ui/                  shadcn/ui components
         └── lib/utils.ts                    Small shared helpers
 ```
@@ -200,13 +205,14 @@ docker run -d --name fleet-redis -p 6379:6379 redis
 
 ### 3. Prepare the database
 
-Run the bootstrap script as a superuser. It must run before the backend starts, because the first migration only verifies that its prerequisites exist.
+Create the `fleetmission` database, then run the bootstrap script in it as a superuser. It must run before the backend starts, because the first migration only verifies that its prerequisites exist.
 
 ```bash
-psql -h localhost -U postgres -f DataBase/bootstrap.sql
+psql -h localhost -U postgres -c "CREATE DATABASE fleetmission"
+psql -h localhost -U postgres -d fleetmission -f DataBase/bootstrap.sql
 ```
 
-Flyway then applies the migrations in `BackEnd/src/main/resources/db/migration` when the backend starts. For demo data and aggregate refresh scripts, follow `DataBase/README.md`.
+Flyway then applies the migrations in `BackEnd/src/main/resources/db/migration` when the backend starts. Demo data is loaded afterwards, in [step 5](#5-load-the-demo-data).
 
 ### 4. Run the backend
 
@@ -217,15 +223,27 @@ cd BackEnd
 
 On Windows, use `mvnw.cmd`. Connection settings live in `application.yml` and `application-dev.yml`; see [Configuration](#configuration).
 
-### 5. Run the frontend
+### 5. Load the demo data
+
+Once the backend has started and applied the migrations, run this from the repository root:
+
+```bash
+psql -h localhost -U postgres -d fleetmission -f DataBase/demo_seed.sql
+psql -h localhost -U postgres -d fleetmission -f DataBase/refresh_demo_aggregates.sql
+```
+
+This creates two demo tenants spread across Egypt: Fleet Demo North with 57 vehicles in 19 districts, and Fleet Demo South with 49 vehicles in 17 districts. It also adds a day of telemetry, alerts, and sample dashboards. The second script fills the charts right away instead of waiting for the scheduled refresh. Running the seed again resets the demo accounts, vehicles, and telemetry.
+
+### 6. Run the frontend
 
 ```bash
 cd FrontEnd
 npm install
+cp .env.example .env
 npm run dev
 ```
 
-Open the address Vite prints (by default `http://localhost:5173`) and sign in with one of the seeded demo accounts.
+Open the address Vite prints (by default `http://localhost:5173`) and sign in with one of the [demo accounts](#roles-and-demo-accounts).
 
 ## Configuration
 
@@ -241,19 +259,19 @@ Settings are bound from `application.yml` and overridden per profile (`dev`, `pr
 | `server.port` | `SERVER_PORT` | HTTP port |
 | `app.*` | `APP_...` | JWT secret and lifetime, allowed origins, ingestion and map tuning (see `AppProperties.java`) |
 
-The runtime and migration credentials must differ: the runtime role is not the table owner and cannot bypass row-level security, which is what makes tenant isolation meaningful.
+The built-in defaults connect as `postgres` and are for local development only. For any other environment, set your own database credentials and JWT secret, and use separate logins: `app_owner` for migrations and `app_runtime` for the running service. Tenant requests always run as `app_runtime`, which is not the table owner and cannot bypass row-level security.
 
 ### Frontend
 
-Vite exposes only variables prefixed with `VITE_`. Values live in `FrontEnd/.env`.
+Vite exposes only variables prefixed with `VITE_`. Values live in `FrontEnd/.env`, which is not committed; copy `.env.example` to create it.
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_API_BASE_URL` | Backend REST and SSE base address |
-| `VITE_WS_URL` | Map WebSocket address |
-| `VITE_MAP_STYLE_URL` | Basemap style from a vector-tile provider |
+| `VITE_API_BASE_URL` | Backend REST and SSE base address; `/api` goes through the dev proxy |
+| `VITE_WS_URL` | Map WebSocket address; leave empty to use the page's own address |
+| `VITE_MAP_STYLE_URL` | Basemap style from a vector-tile provider (required for the map) |
 
-Check `FrontEnd/.env` for the exact names and values this project uses.
+The dev server forwards requests to `http://localhost:8080`. If the backend runs elsewhere, set `BACKEND_PROXY_TARGET` in the same file.
 
 ## API overview
 
@@ -261,22 +279,31 @@ Check `FrontEnd/.env` for the exact names and values this project uses.
 | --- | --- | --- |
 | REST | `/api/auth/login`, `/api/me` | Authentication and current user |
 | REST | `/api/vehicles`, `/api/districts`, `/api/alerts`, `/api/dashboards` | Fleet data, alerts, and dashboards |
+| REST | `/api/fleet/summary`, `/api/metrics/fleet`, `/api/vehicles/{id}/history` | Status counts and battery history |
 | REST | `/api/scenarios/outage` | Trigger the demo outage (operator) |
 | SSE | `/api/stream/events` | Alerts and fleet metrics |
 | WebSocket | `/ws/map` | Viewport-filtered vehicle stream |
 | Ingestion | `/ingest/v1/telemetry` | Telemetry batches, authenticated with an API key |
 | Ingestion | `/ingest/v1/commands` | Scenario commands for telemetry clients |
 
-See `Backend API Endpoints.md` for request and response details.
+See [Backend API Endpoints](<Docs/Backend API Endpoints.md>) for request and response details.
 
 ## Roles and demo accounts
 
 | Role | Can do |
 | --- | --- |
 | Viewer | View dashboards, map, vehicles, districts, and alerts |
-| Operator | Everything a viewer can, plus create and edit dashboards, acknowledge and resolve alerts, and trigger the outage scenario |
+| Operator | Everything a viewer can, plus create and edit dashboards, add districts, return a faulted vehicle to service, acknowledge and resolve alerts, and trigger the outage scenario |
 
-The demo tenants and their accounts are created by the migrations and seed scripts. Their credentials are listed in `DataBase/README.md`.
+| Account | Role | Tenant |
+| --- | --- | --- |
+| `operator@fleet.local` | Operator | Fleet Demo North |
+| `ops.lead@fleet.local` | Operator | Fleet Demo North |
+| `viewer@fleet.local` | Viewer | Fleet Demo North |
+| `south.operator@fleet.local` | Operator | Fleet Demo South |
+| `south.viewer@fleet.local` | Viewer | Fleet Demo South |
+
+The accounts come from `DataBase/demo_seed.sql`; their shared, local-only password is at the top of that file.
 
 ## Testing
 
@@ -288,6 +315,7 @@ cd BackEnd
 # Frontend
 cd FrontEnd
 npm run lint
+npm run format:check
 npm test
 npm run build
 ```
@@ -296,17 +324,21 @@ npm run build
 
 | Document | Contents |
 | --- | --- |
-| `Design Report.md` | Goals, agreed decisions, architecture, and build plan |
-| `Data Model.md` | Tables, constraints, row-level security, and Redis layout |
-| `Backend Sheet.md`, `Backend Implementation Plan.md` | Backend setup, layering, pipelines, and build order |
-| `Backend API Endpoints.md` | Endpoint and message reference |
-| `Frontend Sheet.md`, `Frontend Implementation Plan.md` | Frontend setup, structure, realtime clients, and build order |
+| [Design Report](<Docs/Design Report.md>) | Goals, agreed decisions, architecture, and build plan |
+| [Data Model](<Docs/Data Model.md>) | Tables, constraints, row-level security, and Redis layout |
+| [Backend Sheet](<Docs/Backend Sheet.md>), [Backend Implementation Plan](<Docs/Backend Implementation Plan.md>) | Backend setup, layering, pipelines, and build order |
+| [Backend API Endpoints](<Docs/Backend API Endpoints.md>) | Endpoint and message reference |
+| [Frontend Sheet](<Docs/Frontend Sheet.md>), [Frontend Implementation Plan](<Docs/Frontend Implementation Plan.md>) | Frontend setup, structure, realtime clients, and build order |
+| [Database setup](DataBase/README.md) | Database roles, demo data, and ingestion API keys |
+| [CLAUDE.md](CLAUDE.md) | Design system: colors, type, spacing, and shared components |
 
 ## Known limitations
 
 - **Map after a Redis restart.** Live positions are held in Redis only. After a restart the map shows the last stored positions until vehicles report again.
 - **District outage alerts.** Restoring a vehicle resolves its own alert; the alert for the whole district stays open until an operator resolves it.
-- **Telemetry source.** Live data comes from clients posting to the ingestion endpoint; no simulator is included in this repository.
+- **Telemetry source.** Live data comes from clients posting to the ingestion endpoint; no simulator is included in this repository, so seeded vehicles stay at their last stored position.
+- **Vehicle types.** Only drones, scooters, and EV chargers exist. A new type needs a database migration and a backend change, plus a name and an icon in the frontend.
+- **Overlapping vehicles.** Vehicles in the same city overlap on the map until you zoom in.
 - **Browser tests.** The frontend has unit tests only; `npm run test:e2e` has no Playwright tests to run yet.
 
 ## Troubleshooting
@@ -317,4 +349,5 @@ npm run build
 | `timescaledb` is available but fails to load | `shared_preload_libraries` does not include `timescaledb`, or PostgreSQL was not restarted after changing it. |
 | Backend fails at startup with a migration error | `DataBase/bootstrap.sql` has not been run, or was run against a different database than the one the backend connects to. |
 | "Dashboards could not be loaded" or other query errors | The response shape did not match what the frontend expects, or the API base URL is wrong. Check the failing request in the browser's Network tab. |
-| Map shows no vehicles | No telemetry has been ingested for the tenant, or the WebSocket did not connect; check the connection indicator and the browser console. |
+| "No map style is set" | `FrontEnd/.env` is missing or has no `VITE_MAP_STYLE_URL`. Copy `.env.example` to `.env` and restart the dev server. |
+| Map shows no vehicles | The demo data is not loaded and no telemetry has been ingested for the tenant, or the WebSocket did not connect; check the connection indicator and the browser console. |
