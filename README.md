@@ -4,6 +4,13 @@ A real-time, multi-tenant operations dashboard for a fleet of vehicles. Operator
 
 The project is built to show backend depth (a fully reactive pipeline, database-enforced tenant isolation, viewport-filtered streaming) and frontend polish (a GPU-rendered map, streaming charts, a draggable dashboard grid).
 
+<p align="center">
+  <a href="docs/videos/fleet-mission-desktop.mp4"><img src="docs/videos/fleet-mission-desktop.webp" width="74%" alt="Fleet Mission on a desktop: the live map, an outage started in one district, its alert resolved, and a dashboard tidied in one click"></a>
+  <a href="docs/videos/fleet-mission-phone.mp4"><img src="docs/videos/fleet-mission-phone.webp" width="23.4%" alt="Fleet Mission on a phone: the overview, battery by district, a drone picked on the live map, search, districts and alerts"></a>
+</p>
+
+The previews are silent. Select one to open the full video with sound: [desktop](docs/videos/fleet-mission-desktop.mp4), [phone](docs/videos/fleet-mission-phone.mp4). The fleet in them is invented.
+
 > **Status:** working end to end. See [Known limitations](#known-limitations).
 
 ## Features
@@ -232,7 +239,7 @@ psql -h localhost -U postgres -d fleetmission -f DataBase/demo_seed.sql
 psql -h localhost -U postgres -d fleetmission -f DataBase/refresh_demo_aggregates.sql
 ```
 
-This creates two demo tenants spread across Egypt: Fleet Demo North with 57 vehicles in 19 districts, and Fleet Demo South with 49 vehicles in 17 districts. It also adds a day of telemetry, alerts, and sample dashboards. The second script fills the charts right away instead of waiting for the scheduled refresh. Running the seed again resets the demo accounts, vehicles, and telemetry.
+This creates two demo tenants spread across Egypt: Fleet Demo North with 57 vehicles in 19 districts, and Fleet Demo South with 49 vehicles in 17 districts. It also adds a day of telemetry, alerts, and sample dashboards. The second script fills the charts right away instead of waiting for the scheduled refresh. Running the seed again resets the demo accounts, vehicles, telemetry, and the three sample dashboards.
 
 ### 6. Run the frontend
 
