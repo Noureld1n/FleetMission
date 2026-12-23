@@ -5,11 +5,11 @@ A real-time, multi-tenant operations dashboard for a fleet of vehicles. Operator
 The project is built to show backend depth (a fully reactive pipeline, database-enforced tenant isolation, viewport-filtered streaming) and frontend polish (a GPU-rendered map, streaming charts, a draggable dashboard grid).
 
 <p align="center">
-  <a href="docs/videos/fleet-mission-desktop.mp4"><img src="docs/videos/fleet-mission-desktop.webp" width="74%" alt="Fleet Mission on a desktop: the live map, an outage started in one district, its alert resolved, and a dashboard tidied in one click"></a>
-  <a href="docs/videos/fleet-mission-phone.mp4"><img src="docs/videos/fleet-mission-phone.webp" width="23.4%" alt="Fleet Mission on a phone: the overview, battery by district, a drone picked on the live map, search, districts and alerts"></a>
+  <a href="Docs/videos/fleet-mission-desktop.mp4?raw=true"><img src="Docs/videos/fleet-mission-desktop.webp" width="74%" alt="Fleet Mission on a desktop: the live map, an outage started in one district, its alert resolved, and a dashboard tidied in one click"></a>
+  <a href="Docs/videos/fleet-mission-phone.mp4?raw=true"><img src="Docs/videos/fleet-mission-phone.webp" width="23.4%" alt="Fleet Mission on a phone: the overview, battery by district, a drone picked on the live map, search, districts and alerts"></a>
 </p>
 
-The previews are silent. Select one to open the full video with sound: [desktop](docs/videos/fleet-mission-desktop.mp4), [phone](docs/videos/fleet-mission-phone.mp4). The fleet in them is invented.
+The previews are silent. Select one to download the full video with sound: [desktop](Docs/videos/fleet-mission-desktop.mp4?raw=true), [phone](Docs/videos/fleet-mission-phone.mp4?raw=true). The fleet in them is invented.
 
 > **Status:** working end to end. See [Known limitations](#known-limitations).
 
