@@ -35,29 +35,34 @@ Map only: streets `#b98a4c` / `#7d6240` / `#4a4032` / `#2b2c2a` by road class, w
 ### Type
 
 - One family: Schibsted Grotesk (`@fontsource-variable/schibsted-grotesk`).
-- Page headline 32px/600, line-height 1.12, tracking -0.025em, stating the situation as a sentence.
-- Section heading 18px/600. Row title and body 15px (500 for titles). Small text 13px; 12px only for the phone tab bar and map labels.
-- Weight stops at 600. Sentence case. No uppercase tracked labels, middle-dot separators or arrows on links. `tabular-nums` for figures.
+- Page headline 28px/500, line-height 1.15, tracking -0.015em, stating the situation as a sentence (`PageHeading`).
+- Section heading 18px/500 (`sectionHeadingClass`). Row title and body 15px (500 for titles). Small text 13px; 12px only for the phone tab bar and map labels.
+- Weights are 400 and 500; size and color make the hierarchy. Sentence case. No uppercase tracked labels, middle-dot separators or arrows on links. `tabular-nums` for figures.
 
 ### Spacing and shape
 
-- Content width 1440px max; page padding 16px mobile, 32px from `sm`. The map band runs to the window edges.
+- Pages stop at 1440px (`pageClass`), left-aligned beside the sidebar; page padding 16px mobile, 32px from `sm`. The overview map band and the live map run to the edges.
 - 48px between stacked sections, 64px between columns, 12px vertical padding in list rows.
-- Radius 10px on controls, 16px on panels, full on navigation and status chips, circles for vehicles. Shadows only on things that open above the page (menus, toasts, dialogs, map popups). No gradients or blur.
-- A list or set of figures sits on one panel (`panelClass`) with thin dividers between rows (`rowClass`). One panel per section, never nested, and no grids of cards.
+- Radius 10px on controls, navigation, status chips and rows, 16px on panels and framed maps, circles for vehicles. Shadows only on things that open above the page (menus, toasts, dialogs, map popups). No gradients or blur.
+- Lists sit straight on the page with thin dividers between rows (`rowClass`) and quiet column labels from `md`. `panelClass` is for charts, forms and dashboard widgets only: never nested, no grids of cards.
+- Lead a row with what tells it apart (`DR-011`, not `FMC-DEMO-N-DR-011`), and do not repeat buttons on every row: use a link or put actions in the detail.
 - Buttons 36px high, fields 40px; touch targets at least 24px.
 
 ### Components and patterns
 
 - `StatusDot` (`shared/ui`): color is the state; offline is also hollow and fault is also ringed, so state never relies on color alone.
 - `VehicleBadge` (`features/fleet/components`): the vehicle's type as an icon, its status as the color. Use it wherever a vehicle is listed. The drawings live in `features/fleet/lib/vehicleGlyphs.ts` and the map uses the same ones; a new vehicle type needs one path there.
-- `BatteryLevel` shows every battery figure; `AlertIcon` leads every alert.
-- Form controls come from `shared/ui/Controls`: `SelectField`, `SwitchField`, `Segmented` (a few choices), `StatusFilter`. No native `<select>` or checkbox.
-- `NightMap` (`features/map/components`) is the only map component; the overview, live map and dashboard widget all use it. Lazy-load it, and leave `cooperative` on when the page scrolls.
+- `BatteryLevel` shows every battery figure; `AlertSummary` is every alert row (icon, subject, age, what happened).
+- Alerts: queue grouped by severity, chosen alert (`?alert=`) beside it with a map from `xl`, unfolded in place below that.
+- Battery board: one line per district, lowest charge first, eight shown until asked for all.
+- Form controls come from `shared/ui/Controls`: `SelectField`, `SwitchField`, `Segmented` (a few choices), `StatusFilter`. In filter bars the selects use `hideLabel`. No native `<select>` or checkbox.
+- `NightMap` (`features/map/components`) is the only map component; the overview, live map and dashboard widget all use it. Lazy-load it, leave `cooperative` on when the page scrolls, and pass `inset` when a panel covers its left side.
 - Shared pieces, use before writing new ones: `PageHeading`, `BackLink`, `Pager`, `ConfirmDialog`, `RowsSkeleton`, `EmptyState`, `ErrorState`, `fieldClass`/`labelClass`/`textButtonClass` in `shared/ui`; `AlertRows` for compact alerts; `plural` and the date helpers in `shared/lib/format`; `kindNames` and `shortRef` in `features/fleet/lib/labels`.
-- Filters live in the URL (`?status=`, `?district=`) so views can be linked and survive a reload.
-- Navigation: 64px top bar from `md`, bottom tab bar on phones. Keep 112px bottom padding on phones so content clears it.
-- Motion answers an action, takes about 0.3 s (0.9 s for the map) and respects reduced motion: pages change with a view transition (the bars stay, the active tab slides, a vehicle's icon travels from the list to its page), menus and dialogs ease in, and the map travels to a chosen district. Nothing moves on its own.
+- Filters live in the URL (`?status=`, `?district=`, `?q=`) so views can be linked and survive a reload.
+- Pages outside the app (sign in, server not answering) use `NightScene`: a still of Cairo from the live map with traffic driving its real streets (`cairoRoutes`), and one panel floating on it: left from `md`, in the middle on phones, never a sheet at the bottom. Keep the map credits on it.
+- Text fields are 16px on phones, or iOS zooms the page on focus; do not autofocus there.
+- Navigation: 240px sidebar from `lg` with the saved dashboards; below that a 56px top bar and a bottom tab bar, with 112px bottom padding so content clears it.
+- Motion answers an action, uses `cubic-bezier(0.22, 1, 0.36, 1)`, takes about 0.3 s (0.9 s for the map) and respects reduced motion: pages change with a view transition (the bars stay, the active tab slides, a vehicle's icon travels from the list to its page), menus and dialogs ease in, and the map travels to a chosen district. Nothing moves on its own, except the traffic on `NightScene`, which animates only transform and opacity and stands still with reduced motion.
 - Every in-app `Link` has the `viewTransition` prop. Routes are registered with the router in `app/router.tsx`; under a nested `<Routes>` that prop is silently ignored.
 - Every section handles its own loading, empty and error state, and each error has a retry.
 
