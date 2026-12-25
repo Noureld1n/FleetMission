@@ -56,7 +56,11 @@ export function StreamingFleetChart({ history }: { history: FleetMetricPoint[] }
       {
         width: Math.max(240, element.clientWidth),
         height: Math.max(120, element.clientHeight),
-        scales: { x: { time: true }, y: { range: () => [0, 100] } },
+        scales: {
+          // Fixed to the last 24 hours, or uPlot invents dates when there are few readings.
+          x: { time: true, range: () => [Date.now() / 1000 - 24 * 60 * 60, Date.now() / 1000] },
+          y: { range: () => [0, 100] },
+        },
         axes: [
           {
             stroke: '#9fabac',

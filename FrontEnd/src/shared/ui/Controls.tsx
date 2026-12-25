@@ -15,8 +15,11 @@ export function SelectField({
   options,
   onChange,
   className = 'w-44',
+  hideLabel = false,
 }: {
   label: string
+  /** For filter bars, where the chosen value already says what it is. */
+  hideLabel?: boolean
   value: string
   options: Option[]
   onChange: (value: string) => void
@@ -24,8 +27,8 @@ export function SelectField({
 }) {
   return (
     <Select.Root items={options} value={value} onValueChange={(next) => onChange(next ?? '')}>
-      <div className={labelClass}>
-        <Select.Label>{label}</Select.Label>
+      <div className={hideLabel ? 'relative' : labelClass}>
+        <Select.Label className={hideLabel ? 'sr-only' : undefined}>{label}</Select.Label>
         <Select.Trigger
           className={`${fieldClass} flex cursor-pointer items-center justify-between gap-2 hover:border-foreground/40 data-[popup-open]:border-ring ${className}`}
         >
@@ -139,12 +142,12 @@ export function StatusFilter({
           type="button"
           aria-pressed={value === status}
           onClick={() => onChange(value === status ? undefined : status)}
-          className="flex h-9 items-center gap-2 rounded-full border border-border bg-card px-3.5 text-[14px] text-muted-foreground transition outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] aria-pressed:border-primary aria-pressed:bg-secondary aria-pressed:text-foreground"
+          className="flex h-8 items-center gap-2 rounded-lg border border-border px-2.5 text-[14px] text-muted-foreground transition-colors outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-secondary aria-pressed:text-foreground"
         >
           <StatusDot status={status} />
           {capitalize(status)}
           {statuses && (
-            <span className="font-semibold text-foreground tabular-nums">
+            <span className="font-medium text-foreground tabular-nums">
               {statuses.filter((item) => item === status).length}
             </span>
           )}

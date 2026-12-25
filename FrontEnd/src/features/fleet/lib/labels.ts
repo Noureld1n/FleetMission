@@ -18,3 +18,16 @@ export function districtOptions(districts: DistrictResponse[] = []) {
     ...districts.map(({ id, name }) => ({ value: id, label: name })),
   ]
 }
+
+/** Every word has to appear in the reference, type, status or district, in any order. */
+export function matchesSearch(
+  { externalRef, kind, status }: Pick<VehicleResponse, 'externalRef' | 'kind' | 'status'>,
+  district: string,
+  search: string,
+) {
+  const text = `${externalRef} ${kindNames[kind]} ${status} ${district}`.toLowerCase()
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word))
+}

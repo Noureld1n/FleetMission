@@ -97,6 +97,7 @@ export default function NightMap({
   onSelect,
   fitRequest = 0,
   cooperative = true,
+  inset = 0,
 }: MapFilter & {
   label?: string
   selectedId?: string | null
@@ -106,6 +107,8 @@ export default function NightMap({
   fitRequest?: number
   /** Leaves plain scrolling to the page; turn off only where the page itself does not scroll. */
   cooperative?: boolean
+  /** Pixels on the left that a panel covers, so nothing is centered behind it. */
+  inset?: number
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<maplibregl.Map | null>(null)
@@ -119,6 +122,7 @@ export default function NightMap({
   const vehicles = useVehicleKinds()
   const outages = useOutageDistricts()
   const fitted = useRef('')
+  const arrived = useRef(false)
   const selectRef = useRef<(id: string) => void>(undefined)
 
   useEffect(() => {
@@ -307,6 +311,7 @@ export default function NightMap({
       instance.remove()
       setMap(null)
       fitted.current = ''
+      arrived.current = false
     }
   }, [cooperative, sendViewport])
 
@@ -342,23 +347,6 @@ export default function NightMap({
   }, [districtId, map, status, vehicles.data])
 
   useEffect(() => {
-    if (!map) return
-    map.setFilter('night-vehicle-selected', ['==', ['get', 'id'], selectedId ?? ''])
-    if (!selectedId) return
-    // Read once per selection: following every update would fight whoever is panning the map.
-    const target = mergeVehicles(
-      queryClient.getQueryData<VehicleResponse[]>(queryKeys.vehicleKinds()) ?? [],
-      useMapStore.getState().vehicles,
-    ).find(({ id }) => id === selectedId)
-    if (target)
-      map.easeTo({
-        center: [target.lon, target.lat],
-        zoom: Math.max(map.getZoom(), 12),
-        duration: reducedMotion() ? 0 : 500,
-      })
-  }, [map, queryClient, selectedId])
-
-  useEffect(() => {
     const items = districts.data
     if (!map || !items) return
     map
@@ -373,13 +361,36 @@ export default function NightMap({
     const first = fitted.current === ''
     fitted.current = frame
     map.fitBounds(boundsOf(focus.length ? focus : items), {
-      padding: 56,
+      padding: { top: 56, right: 56, bottom: 56, left: 56 + inset },
       maxZoom: 14,
       // The first view is simply there; after that the map travels, so the way stays clear.
       animate: !first && !reducedMotion(),
       duration: 900,
     })
-  }, [districtId, districts.data, fitRequest, map, outages])
+  }, [districtId, districts.data, fitRequest, inset, map, outages])
+
+  // After the district effect, so an opening view ends on the selected vehicle.
+  const ready = Boolean(vehicles.data) && !districts.isPending
+  useEffect(() => {
+    if (!map) return
+    map.setFilter('night-vehicle-selected', ['==', ['get', 'id'], selectedId ?? ''])
+    if (!ready) return
+    const first = !arrived.current
+    arrived.current = true
+    if (!selectedId) return
+    // Read once per selection: following every update would fight whoever is panning the map.
+    const target = mergeVehicles(
+      queryClient.getQueryData<VehicleResponse[]>(queryKeys.vehicleKinds()) ?? [],
+      useMapStore.getState().vehicles,
+    ).find(({ id }) => id === selectedId)
+    if (target)
+      map.easeTo({
+        center: [target.lon, target.lat],
+        zoom: Math.max(map.getZoom(), 12),
+        offset: [inset / 2, 0],
+        duration: first || reducedMotion() ? 0 : 500,
+      })
+  }, [inset, map, queryClient, ready, selectedId])
 
   if (error)
     return (
