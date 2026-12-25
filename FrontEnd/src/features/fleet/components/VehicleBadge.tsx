@@ -33,7 +33,7 @@ export function VehicleBadge({
         className="size-[58%]"
         fill="none"
         stroke="currentColor"
-        strokeWidth={2}
+        strokeWidth={1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
       >

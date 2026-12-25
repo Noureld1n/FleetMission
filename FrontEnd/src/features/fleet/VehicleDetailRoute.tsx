@@ -14,6 +14,7 @@ import { BatteryLevel } from '@/features/fleet/components/BatteryLevel'
 import { VehicleBadge } from '@/features/fleet/components/VehicleBadge'
 import { useDistricts, useVehicle, useVehicleHistory } from '@/features/fleet/hooks/useFleetData'
 import { kindNames, shortRef } from '@/features/fleet/lib/labels'
+import NightMap from '@/features/map/components/NightMap'
 import { ApiError } from '@/shared/api/http'
 import {
   capitalize,
@@ -25,7 +26,7 @@ import {
 import { BackLink } from '@/shared/ui/BackLink'
 import { Segmented } from '@/shared/ui/Controls'
 import { EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
-import { panelClass } from '@/shared/ui/field'
+import { pageClass, panelClass, sectionHeadingClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { StatusDot } from '@/shared/ui/StatusDot'
 
@@ -62,6 +63,7 @@ export default function VehicleDetailRoute() {
     ? 'None'
     : (district?.name ?? (districts.isPending ? 'Loading' : 'Unavailable'))
   const facts: [string, ReactNode][] = [
+    ['Reference', item.externalRef],
     ['Battery', <BatteryLevel value={latest?.battery} />],
     ['Speed', latest?.speed == null ? 'No reading' : `${Math.round(latest.speed)} km/h`],
     ['Heading', latest?.heading == null ? 'No reading' : `${Math.round(latest.heading)}°`],
@@ -75,44 +77,56 @@ export default function VehicleDetailRoute() {
   ]
 
   return (
-    <section>
+    <section className={pageClass}>
       <BackLink to="/vehicles">All vehicles</BackLink>
       <div className="mt-3 flex items-center gap-5">
         <VehicleBadge
           kind={item.kind}
           status={item.status}
-          className="size-16"
+          className="size-14"
           transitionName="vehicle-icon"
         />
         <PageHeading
           title={`${kindNames[item.kind]} ${shortRef(item.externalRef)}`}
-          description={item.externalRef}
+          description={
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="flex items-center gap-2 text-foreground">
+                <StatusDot status={item.status} />
+                {capitalize(item.status)}
+              </span>
+              {item.retiredAt
+                ? `Retired ${formatDate(item.retiredAt)}`
+                : latest?.ts
+                  ? `Reported ${formatElapsed(latest.ts)} ago`
+                  : 'Has not reported yet'}
+            </span>
+          }
         />
       </div>
-      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
-        <span className="flex items-center gap-2 font-medium">
-          <StatusDot status={item.status} />
-          {capitalize(item.status)}
-        </span>
-        <span className="text-muted-foreground">
-          {item.retiredAt
-            ? `Retired ${formatDate(item.retiredAt)}`
-            : latest?.ts
-              ? `Reported ${formatElapsed(latest.ts)} ago`
-              : 'Has not reported yet'}
-        </span>
-      </p>
-      <dl
-        className={`mt-7 grid grid-cols-2 gap-x-8 gap-y-6 p-5 sm:grid-cols-3 lg:grid-cols-5 lg:px-6 ${panelClass}`}
-      >
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-[13px] text-muted-foreground">{label}</dt>
-            <dd className="mt-1 text-[15px] font-medium">{value}</dd>
+      <div className="mt-8 grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <BatteryHistory vehicleId={id} />
+        <dl className="order-first self-start border-t border-border xl:order-none xl:mt-14">
+          {facts.map(([label, value]) => (
+            <div
+              key={label}
+              className="flex min-h-12 items-center justify-between gap-6 border-b border-border text-[15px]"
+            >
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 truncate">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {!item.retiredAt && latest?.lat != null && latest.lon != null && (
+        <section aria-labelledby="position-heading" className="mt-10">
+          <h3 id="position-heading" className={sectionHeadingClass}>
+            Last position
+          </h3>
+          <div className="mt-4 h-80 overflow-hidden rounded-2xl border border-border lg:h-96">
+            <NightMap label={`Last position of ${item.externalRef}`} selectedId={id} />
           </div>
-        ))}
-      </dl>
-      <BatteryHistory vehicleId={id} />
+        </section>
+      )}
     </section>
   )
 }
@@ -124,9 +138,9 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
     history.data?.points.map((point) => ({ ...point, time: Date.parse(point.bucket) })) ?? []
 
   return (
-    <section aria-labelledby="history-heading" className="mt-12">
+    <section aria-labelledby="history-heading" className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 id="history-heading" className="text-lg leading-tight font-semibold">
+        <h3 id="history-heading" className={sectionHeadingClass}>
           Average battery
         </h3>
         <Segmented
@@ -206,7 +220,7 @@ function BatteryHistory({ vehicleId }: { vehicleId: string }) {
                 dataKey="batteryAverage"
                 stroke="none"
                 fill="var(--lamp)"
-                fillOpacity={0.1}
+                fillOpacity={0.08}
                 tooltipType="none"
                 isAnimationActive={false}
                 connectNulls

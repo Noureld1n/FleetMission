@@ -6,6 +6,7 @@ export type WidgetDraft = DashboardWidget
 
 /** Narrower than this, twelve columns are unreadable and widgets stack instead. */
 export const GRID_MIN_WIDTH = 900
+const COLUMNS = 12
 const newSize: Record<WidgetType, { w: number; h: number }> = {
   map: { w: 12, h: 8 },
   live_chart: { w: 6, h: 6 },
@@ -31,14 +32,46 @@ export function stackOrder(widgets: WidgetDraft[], grid: Layout) {
   return [...widgets].sort((left, right) => (place.get(left.id) ?? 0) - (place.get(right.id) ?? 0))
 }
 
+/** The first gap that is wide enough, so a new widget goes beside the last one, not always below. */
+function freePlace(layout: Layout, w: number, h: number) {
+  for (let y = 0; ; y++)
+    for (let x = 0; x + w <= COLUMNS; x++)
+      if (
+        layout.every(
+          (item) =>
+            x + w <= item.x || item.x + item.w <= x || y + h <= item.y || item.y + item.h <= y,
+        )
+      )
+        return { x, y }
+}
+
+/** Full rows in reading order: the map with a narrow partner, the rest in pairs. */
+export function tidyLayout(widgets: WidgetDraft[], layout: Layout): Layout {
+  const queue = stackOrder(widgets, layout)
+  const placed = new Map<string, { x: number; y: number; w: number; h: number }>()
+  let y = 0
+  while (queue.length) {
+    const first = queue.shift()!
+    const partner = queue.findIndex(({ type }) => type !== 'map')
+    const second = partner < 0 ? undefined : queue.splice(partner, 1)[0]
+    const w = !second ? COLUMNS : first.type === 'map' ? 8 : 6
+    const h = Math.max(newSize[first.type].h, second ? newSize[second.type].h : 0)
+    placed.set(first.id, { x: 0, y, w, h })
+    if (second) placed.set(second.id, { x: w, y, w: COLUMNS - w, h })
+    y += h
+  }
+  return layout.map((item) => ({ ...item, ...placed.get(item.i) }))
+}
+
 export function newWidget(type: WidgetType, layout: Layout): WidgetDraft {
   const { w, h } = newSize[type]
+  const { x, y } = freePlace(layout, w, h)
   return {
     id: `local-${crypto.randomUUID()}`,
     type,
     config: {},
-    gridX: 0,
-    gridY: Math.max(0, ...layout.map((item) => item.y + item.h)),
+    gridX: x,
+    gridY: y,
     gridW: w,
     gridH: h,
   }

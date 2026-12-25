@@ -1,12 +1,19 @@
 import { RESERVE_PCT } from '@/features/dashboards/lib/chargeBoard'
 
-export function BatteryLevel({ value }: { value?: number | null }) {
+export function BatteryLevel({
+  value,
+  wide = false,
+}: {
+  value?: number | null
+  /** Fills its column from tablets up, so levels compare down a list. */
+  wide?: boolean
+}) {
   if (value == null) return <span className="text-muted-foreground">No reading</span>
   const low = value <= RESERVE_PCT
   return (
-    <span className="inline-flex items-center gap-2.5">
+    <span className={`inline-flex items-center gap-3 ${wide ? 'md:flex' : ''}`}>
       <span
-        className="h-1.5 w-10 overflow-hidden sm:w-14 rounded-full bg-white/10"
+        className={`h-1 w-10 overflow-hidden rounded-full bg-white/10 sm:w-14 ${wide ? 'md:w-auto md:grow' : ''}`}
         aria-hidden="true"
       >
         <span
