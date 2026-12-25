@@ -4,11 +4,12 @@ import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { useCreateDashboard, useDashboards } from '@/features/dashboards/hooks/useDashboards'
+import { LayoutThumbnail } from '@/features/dashboards/components/LayoutThumbnail'
 import type { DashboardResponse } from '@/shared/types/contracts'
 import { ApiError } from '@/shared/api/http'
 import { SwitchField } from '@/shared/ui/Controls'
 import { ErrorState } from '@/shared/ui/Feedback'
-import { fieldClass, panelClass, rowClass } from '@/shared/ui/field'
+import { fieldClass, rowClass, sectionHeadingClass } from '@/shared/ui/field'
 import { useToast } from '@/shared/ui/useToast'
 
 export function DashboardIndex() {
@@ -48,28 +49,29 @@ export function DashboardIndex() {
   return (
     <section aria-labelledby="dashboards-heading">
       <div className="flex min-h-10 items-center justify-between gap-4">
-        <h3 id="dashboards-heading" className="text-lg leading-tight font-semibold">
+        <h3 id="dashboards-heading" className={sectionHeadingClass}>
           Dashboards
         </h3>
         {canCreate && (
           <Button
+            variant="outline"
             aria-expanded={creating}
             onClick={() => {
               setFormError('')
               setCreating((value) => !value)
             }}
           >
-            <Plus strokeWidth={2.5} />
+            <Plus />
             New dashboard
           </Button>
         )}
       </div>
 
-      <div className={`mt-4 ${panelClass}`}>
+      <div className="mt-4 border-t border-border">
         {creating && (
-          <form onSubmit={submit} className="grid gap-4 border-b border-border p-4">
+          <form onSubmit={submit} className="grid gap-4 border-b border-border py-5">
             <div className="grid gap-2">
-              <label htmlFor="dashboard-name" className="text-[15px] font-semibold">
+              <label htmlFor="dashboard-name" className="text-[15px] font-medium">
                 Dashboard name
               </label>
               <input
@@ -109,7 +111,7 @@ export function DashboardIndex() {
             aria-label="Loading dashboards"
           />
         ) : dashboards.isError ? (
-          <div className="px-4">
+          <div>
             <ErrorState
               title="Dashboards could not load"
               description="Your saved dashboards did not arrive."
@@ -117,7 +119,7 @@ export function DashboardIndex() {
             />
           </div>
         ) : dashboards.data.length === 0 ? (
-          <p className="p-4 text-[15px] text-muted-foreground">
+          <p className="py-4 text-[15px] text-muted-foreground">
             {canCreate
               ? 'No dashboards yet. Create one to arrange your own map, charts and alerts.'
               : 'No dashboards yet. One appears here when an operator shares it with you.'}
@@ -125,13 +127,16 @@ export function DashboardIndex() {
         ) : (
           <ul>
             {dashboards.data.map((dashboard) => (
-              <li key={dashboard.id} className="border-t border-border first:border-t-0">
+              <li key={dashboard.id} className="border-b border-border">
                 <Link
                   viewTransition
                   to={`/dashboards/${dashboard.id}`}
-                  className={`flex items-center gap-4 px-4 py-3 ${rowClass}`}
+                  className={`flex items-center gap-4 rounded-lg py-3 ${rowClass}`}
                 >
-                  <LayoutThumbnail widgets={dashboard.widgets} />
+                  <LayoutThumbnail
+                    widgets={dashboard.widgets}
+                    className="h-10 w-14 rounded-md bg-card"
+                  />
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] leading-snug font-medium">
                       {dashboard.name}
@@ -162,31 +167,4 @@ function describe(dashboard: DashboardResponse, userId?: string) {
     month: 'short',
   })
   return `${access}. Updated ${updated}`
-}
-
-/** The dashboard's real widget grid, drawn small. */
-function LayoutThumbnail({ widgets }: { widgets: DashboardResponse['widgets'] }) {
-  const rows = Math.max(6, ...widgets.map((widget) => widget.gridY + widget.gridH))
-  return (
-    <svg
-      viewBox={`0 0 12 ${rows}`}
-      preserveAspectRatio="none"
-      className="h-10 w-14 shrink-0 rounded-md bg-background"
-      role="img"
-      aria-label={`${widgets.length} ${widgets.length === 1 ? 'widget' : 'widgets'}`}
-    >
-      {widgets.map((widget) => (
-        <rect
-          key={widget.id}
-          x={widget.gridX}
-          y={widget.gridY}
-          width={widget.gridW}
-          height={widget.gridH}
-          vectorEffect="non-scaling-stroke"
-          className={`stroke-background ${widget.type === 'map' ? 'fill-lamp/80' : 'fill-white/20'}`}
-          strokeWidth={2}
-        />
-      ))}
-    </svg>
-  )
 }

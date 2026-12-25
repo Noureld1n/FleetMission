@@ -60,7 +60,7 @@ export function DashboardWidgetPanel({
       <header
         className={`dashboard-widget-handle flex min-h-12 px-4 shrink-0 items-center justify-between gap-3 ${movable ? 'cursor-grab select-none active:cursor-grabbing' : ''}`}
       >
-        <h3 className="truncate text-[15px] font-semibold">{title}</h3>
+        <h3 className="truncate text-[15px] font-medium">{title}</h3>
         {editing && (
           <button
             type="button"
@@ -177,5 +177,9 @@ function AlertList({ config }: { config: Record<string, unknown> }) {
         {filter.status === 'open' ? 'Nothing is open.' : `No ${filter.status} alerts.`}
       </p>
     )
-  return <AlertRows alerts={alerts.data.items} />
+  return (
+    <div className="px-2">
+      <AlertRows alerts={alerts.data.items} />
+    </div>
+  )
 }

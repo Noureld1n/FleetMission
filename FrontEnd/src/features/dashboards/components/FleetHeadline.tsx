@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { useFleetSummary } from '@/features/fleet/hooks/useFleetData'
 import { ErrorState } from '@/shared/ui/Feedback'
-import { rowClass } from '@/shared/ui/field'
+import { pageClass, rowClass } from '@/shared/ui/field'
 import { StatusDot } from '@/shared/ui/StatusDot'
 import type { FleetSummaryResponse, VehicleStatus } from '@/shared/types/contracts'
 
@@ -12,7 +12,7 @@ const barPaint: Record<VehicleStatus, string> = {
   active: 'bg-live',
   idle: 'bg-idle',
   charging: 'bg-charge',
-  offline: 'border-2 border-lamp',
+  offline: 'border border-lamp',
   fault: 'bg-fault',
 }
 
@@ -40,45 +40,49 @@ export function FleetHeadline() {
     )
 
   return (
-    <div aria-busy={summary.isPending}>
-      <p className="text-[15px] text-muted-foreground">{tenantName}</p>
-      <h2 className="mt-1.5 max-w-[16ch] text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance">
-        {summary.data ? headline(summary.data) : 'Checking the fleet'}
-      </h2>
+    <div aria-busy={summary.isPending} className={pageClass}>
+      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
+        <div>
+          <p className="text-[15px] text-muted-foreground">{tenantName}</p>
+          <h2 className="mt-1 text-[1.75rem] leading-[1.15] font-medium tracking-[-0.015em] text-balance">
+            {summary.data ? headline(summary.data) : 'Checking the fleet'}
+          </h2>
+        </div>
+        <ul className="-mx-3 grid min-h-14 grid-cols-3 gap-y-1 sm:flex">
+          {summary.data &&
+            statuses.map((status) => (
+              <li key={status}>
+                <Link
+                  viewTransition
+                  to={`/vehicles?status=${status}`}
+                  className={`block rounded-lg px-3 py-1.5 ${rowClass}`}
+                >
+                  <span className="block text-2xl leading-7 font-medium">
+                    {summary.data[status].toLocaleString()}
+                  </span>{' '}
+                  <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <StatusDot status={status} className="size-2" />
+                    {status}
+                  </span>
+                </Link>
+              </li>
+            ))}
+        </ul>
+      </div>
       {summary.data && summary.data.total > 0 && (
-        <div className="mt-6 flex h-2 gap-1" aria-hidden="true">
+        <div className="mt-4 flex h-1.5 gap-1" aria-hidden="true">
           {statuses.map(
             (status) =>
               summary.data[status] > 0 && (
                 <span
                   key={status}
-                  className={`min-w-2 rounded-full transition-[flex-grow] duration-500 ${barPaint[status]}`}
+                  className={`min-w-2 rounded-full ${barPaint[status]}`}
                   style={{ flexGrow: summary.data[status] }}
                 />
               ),
           )}
         </div>
       )}
-      <ul className="-mx-2 mt-3 grid min-h-6 grid-cols-[repeat(3,auto)] justify-start gap-x-2 gap-y-0.5 text-[15px] text-muted-foreground">
-        {summary.data &&
-          statuses.map((status) => (
-            <li key={status}>
-              <Link
-                viewTransition
-                to={`/vehicles?status=${status}`}
-                className={`flex h-9 items-center gap-2 rounded-lg px-2 ${rowClass}`}
-              >
-                <StatusDot status={status} />
-                <span>
-                  <strong className="font-semibold text-foreground tabular-nums">
-                    {summary.data[status].toLocaleString()}
-                  </strong>{' '}
-                  {status}
-                </span>
-              </Link>
-            </li>
-          ))}
-      </ul>
     </div>
   )
 }

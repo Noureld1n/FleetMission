@@ -17,6 +17,7 @@ import {
   gridLayout,
   newWidget,
   stackOrder,
+  tidyLayout,
   toRequest,
   type WidgetDraft,
 } from '@/features/dashboards/lib/layout'
@@ -26,7 +27,7 @@ import type { DashboardResponse, WidgetType } from '@/shared/types/contracts'
 import { ConfirmDialog, EmptyState, ErrorState, PageSkeleton } from '@/shared/ui/Feedback'
 import { BackLink } from '@/shared/ui/BackLink'
 import { SelectField, SwitchField } from '@/shared/ui/Controls'
-import { fieldClass, labelClass, panelClass } from '@/shared/ui/field'
+import { fieldClass, labelClass, pageClass, panelClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { useToast } from '@/shared/ui/useToast'
 
@@ -40,7 +41,7 @@ const widgetNames: Record<WidgetType, string> = {
 const gridConfig = {
   cols: 12,
   rowHeight: 38,
-  margin: [32, 24] as const,
+  margin: [24, 24] as const,
   containerPadding: [0, 0] as const,
 }
 const dragConfig = {
@@ -174,7 +175,7 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
   )
   const access = saved.shared ? 'Shared with your team' : 'Only you can see this'
   return (
-    <section>
+    <section className={pageClass}>
       <BackLink to="/dashboards">Overview</BackLink>
       {editing ? (
         <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
@@ -209,7 +210,7 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
         <div className="mt-2">
           <PageHeading
             title={saved.name}
-            description={`${access}. Updated ${formatDateTime(saved.updatedAt)}.`}
+            description={`${access}. Updated ${formatDateTime(saved.updatedAt)}`}
             action={
               canEdit && (
                 <div className="flex gap-3">
@@ -257,9 +258,18 @@ function DashboardWorkspace({ dashboard }: { dashboard: DashboardResponse }) {
             })}
           />
           <Button type="submit" variant="outline">
-            <Plus strokeWidth={2.5} />
+            <Plus />
             Add
           </Button>
+          {widgets.length > 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setLayout((current) => tidyLayout(widgets, current))}
+            >
+              Tidy up
+            </Button>
+          )}
           <p className="basis-full text-[13px] text-muted-foreground lg:basis-auto lg:py-2">
             {movable
               ? 'Drag a panel by its title. Resize it from the lower right corner.'
