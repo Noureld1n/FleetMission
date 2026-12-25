@@ -318,6 +318,17 @@ ON CONFLICT (tenant_id, owner_id, name) DO UPDATE
 SET is_shared = EXCLUDED.is_shared,
     updated_at = now();
 
+-- Saving a dashboard in the app gives its widgets new ids, so an upsert alone would
+-- stack the sample widgets on top of the saved ones.
+DELETE FROM public.dashboard_widgets AS w
+USING public.dashboards AS d
+WHERE w.dashboard_id = d.id
+  AND d.id IN (
+    md5('fleet-mission-demo-dashboard:operator@fleet.local:North Operator Board')::uuid,
+    md5('fleet-mission-demo-dashboard:ops.lead@fleet.local:North Shared Watchfloor')::uuid,
+    md5('fleet-mission-demo-dashboard:south.operator@fleet.local:South Fleet Overview')::uuid
+  );
+
 WITH dashboard_seed(tenant_slug, owner_email, name, is_shared) AS (
     VALUES
     ('fleet-demo-north', 'operator@fleet.local',       'North Operator Board', false),
@@ -327,8 +338,8 @@ WITH dashboard_seed(tenant_slug, owner_email, name, is_shared) AS (
     VALUES
     ('map',         '{}'::jsonb,                  0, 0, 8, 8),
     ('live_chart',  '{}'::jsonb,                  8, 0, 4, 8),
-    ('alert_list',  '{"status":"open"}'::jsonb, 0, 8, 8, 5),
-    ('status_tiles','{}'::jsonb,                  8, 8, 4, 5)
+    ('alert_list',  '{"status":"open"}'::jsonb, 0, 8, 8, 6),
+    ('status_tiles','{}'::jsonb,                  8, 8, 4, 6)
 )
 INSERT INTO public.dashboard_widgets
     (id, tenant_id, dashboard_id, type, config, grid_x, grid_y, grid_w, grid_h)
