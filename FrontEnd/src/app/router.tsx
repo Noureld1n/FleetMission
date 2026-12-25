@@ -38,7 +38,7 @@ function NotFoundPage() {
   return (
     <main className="grid min-h-svh place-items-center p-6">
       <div>
-        <h1 className="text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em]">
+        <h1 className="text-[1.75rem] leading-[1.15] font-medium tracking-[-0.015em]">
           There is no page here
         </h1>
         <p className="mt-2 text-[15px] text-muted-foreground">

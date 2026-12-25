@@ -1,4 +1,5 @@
 import { Navigate, Outlet, useLocation } from 'react-router'
+import { NightScene } from '@/features/auth/components/NightScene'
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { ErrorState } from '@/shared/ui/Feedback'
 
@@ -14,13 +15,13 @@ export function RequireAuth() {
     )
   if (bootstrapFailed && accessToken && !user)
     return (
-      <main className="grid min-h-svh place-items-center p-6">
+      <NightScene>
         <ErrorState
           title="The server did not answer"
           description="You are still signed in. Check that the server is running, then try again."
           onRetry={() => window.location.reload()}
         />
-      </main>
+      </NightScene>
     )
   if (!accessToken || !user) {
     // After signing out, the next person starts at the overview, not at this page.

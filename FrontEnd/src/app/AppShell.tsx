@@ -4,6 +4,8 @@ import { Bell, LayoutDashboard, LogOut, Map, MapPinned, Truck } from 'lucide-rea
 import { useAuthStore } from '@/features/auth/store/authStore'
 import { useRealtimeStore } from '@/features/realtime/store/realtimeStore'
 import { useAlerts } from '@/features/alerts/hooks/useAlerts'
+import { LayoutThumbnail } from '@/features/dashboards/components/LayoutThumbnail'
+import { useDashboards } from '@/features/dashboards/hooks/useDashboards'
 import { alertTitle } from '@/features/alerts/lib/alertText'
 import { ConnectionBadge } from '@/shared/ui/Feedback'
 import { useToast } from '@/shared/ui/useToast'
@@ -29,7 +31,7 @@ function pageTitle(pathname: string) {
 function ActiveMark({ className }: { className: string }) {
   return (
     <span
-      className={`pointer-events-none absolute rounded-full bg-white/8 ${className}`}
+      className={`pointer-events-none absolute bg-white/8 ${className}`}
       style={{ viewTransitionName: 'nav-active' }}
       aria-hidden="true"
     />
@@ -43,7 +45,8 @@ export function AppShell() {
   const eventStatus = useRealtimeStore((state) => state.eventStatus)
   const mapStatus = useRealtimeStore((state) => state.mapStatus)
   const latestAlert = useRealtimeStore((state) => state.latestAlert)
-  const openAlerts = useAlerts({ limit: 1, status: 'open' })
+  const openAlerts = useAlerts({ limit: 100, status: 'open' })
+  const dashboards = useDashboards()
   const toast = useToast()
   const alertedRef = useRef(new Set<string>())
   const connectionStatus =
@@ -84,92 +87,135 @@ export function AppShell() {
     })
   }, [latestAlert, toast])
 
-  const hasOpenAlerts = Boolean(openAlerts.data?.items.length)
+  const openCount = openAlerts.data?.items.length ?? 0
+  const openLabel = `${openCount}${openAlerts.data?.nextCursor ? '+' : ''}`
+  const badge = (
+    <ConnectionBadge
+      status={connectionStatus}
+      detail={`Events: ${eventStatus}. Map: ${mapStatus}.`}
+    />
+  )
+  const logout = (
+    <button
+      type="button"
+      onClick={() => clearSession('signed-out')}
+      className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-white/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label="Log out"
+      title="Log out"
+    >
+      <LogOut className="size-[18px]" strokeWidth={1.75} />
+    </button>
+  )
 
   return (
-    <div className="min-h-svh bg-background text-foreground">
+    <div className="min-h-svh bg-background text-foreground lg:pl-60">
       <ScrollRestoration />
       <a
         href="#main"
-        className="sr-only z-50 rounded-lg bg-primary px-4 py-2 font-semibold text-background focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to content
       </a>
-      <header
-        className="sticky top-0 z-30 border-b border-border bg-background"
-        style={{ viewTransitionName: 'app-header' }}
+
+      <aside
+        className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-background lg:flex"
+        style={{ viewTransitionName: 'app-sidebar' }}
       >
-        <div className="flex h-16 items-center gap-4 px-4 sm:px-8 lg:gap-8">
-          <Link
-            viewTransition
-            to="/dashboards"
-            className="flex items-center gap-2.5 text-[17px] font-semibold tracking-[-0.01em] whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <Brand className="mx-3 mt-3 h-12 px-3" />
+        <nav className="mt-3 grid gap-0.5 px-3" aria-label="Main navigation">
+          {navigation.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              viewTransition
+              key={to}
+              to={to}
+              // A saved dashboard has its own entry below.
+              end={to === '/dashboards'}
+              className={({ isActive }) => sideLink(isActive)}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && <ActiveMark className="inset-0 rounded-lg" />}
+                  <Icon
+                    className={`size-[18px] shrink-0 ${isActive ? 'text-lamp' : ''}`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  {label}
+                  {label === 'Alerts' && openCount > 0 && (
+                    <span className="ml-auto font-medium text-lamp">
+                      {openLabel}
+                      <span className="sr-only"> open</span>
+                    </span>
+                  )}
+                </>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+
+        {Boolean(dashboards.data?.length) && (
+          <nav
+            className="mt-6 flex min-h-0 flex-col px-3 pb-3"
+            aria-labelledby="saved-dashboards-heading"
           >
-            <img src="/favicon.svg" alt="" className="size-7" />
-            Fleet Mission
-          </Link>
-
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-            {navigation.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                viewTransition
-                key={to}
-                to={to}
-                className={({ isActive }) =>
-                  `relative flex h-9 items-center gap-2 rounded-full px-2.5 text-[15px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring lg:px-3.5 ${
-                    isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    {isActive && <ActiveMark className="inset-0" />}
-                    <Icon
-                      className={`hidden size-[17px] lg:block ${isActive ? 'text-lamp' : ''}`}
-                      aria-hidden="true"
-                    />
-                    {label}
-                    {label === 'Alerts' && hasOpenAlerts && (
-                      <span
-                        role="img"
-                        className="size-2 rounded-full bg-lamp"
-                        aria-label="Open alerts need attention"
+            <h2
+              id="saved-dashboards-heading"
+              className="px-3 pb-2 text-[13px] text-muted-foreground"
+            >
+              Dashboards
+            </h2>
+            <div className="grid gap-0.5 overflow-y-auto">
+              {dashboards.data?.map((dashboard) => (
+                <NavLink
+                  viewTransition
+                  key={dashboard.id}
+                  to={`/dashboards/${dashboard.id}`}
+                  title={dashboard.name}
+                  className={({ isActive }) => sideLink(isActive)}
+                >
+                  {({ isActive }) => (
+                    <>
+                      {isActive && <ActiveMark className="inset-0 rounded-lg" />}
+                      <LayoutThumbnail
+                        widgets={dashboard.widgets}
+                        className="h-3.5 w-[18px] rounded-[3px] bg-white/8"
                       />
-                    )}
-                  </>
-                )}
-              </NavLink>
-            ))}
+                      <span className="truncate">{dashboard.name}</span>
+                    </>
+                  )}
+                </NavLink>
+              ))}
+            </div>
           </nav>
+        )}
 
-          <div className="ml-auto flex min-w-0 items-center gap-4">
-            <ConnectionBadge
-              status={connectionStatus}
-              detail={`Events: ${eventStatus}. Map: ${mapStatus}.`}
-            />
-            <p className="hidden min-w-0 text-right text-[13px] leading-snug lg:block">
-              <span className="block max-w-44 truncate font-medium">
-                {user?.displayName || user?.email}
-              </span>
+        <div className="mt-auto border-t border-border px-6 pt-4 pb-3">
+          {badge}
+          <div className="mt-3 -mr-3 flex items-center justify-between gap-2">
+            <p className="min-w-0 text-[13px] leading-snug">
+              <span className="block truncate font-medium">{user?.displayName || user?.email}</span>
               <span className="block text-muted-foreground capitalize">{user?.role}</span>
             </p>
-            <button
-              type="button"
-              onClick={() => clearSession('signed-out')}
-              className="grid size-10 place-items-center rounded-full transition-colors text-muted-foreground outline-none hover:bg-card hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="Log out"
-              title="Log out"
-            >
-              <LogOut className="size-5" />
-            </button>
+            {logout}
           </div>
+        </div>
+      </aside>
+
+      <header
+        className="sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-border bg-background px-4 sm:px-8 lg:hidden"
+        style={{ viewTransitionName: 'app-header' }}
+      >
+        <Brand />
+        <div className="flex items-center gap-3">
+          {badge}
+          {logout}
         </div>
       </header>
 
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto w-full max-w-[1440px] px-4 pt-8 pb-28 outline-none sm:px-8 md:pb-16"
+        className="px-4 pt-6 pb-28 outline-none sm:px-8 lg:pt-8 lg:pb-16"
       >
         <h1 className="sr-only">{pageTitle(location.pathname)}</h1>
         <Outlet />
@@ -178,7 +224,7 @@ export function AppShell() {
       <nav
         aria-label="Main navigation"
         style={{ viewTransitionName: 'tab-bar' }}
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {navigation.map(({ to, label, icon: Icon }) => (
           <NavLink
@@ -193,14 +239,20 @@ export function AppShell() {
           >
             {({ isActive }) => (
               <>
-                {isActive && <ActiveMark className="top-2 left-1/2 h-7 w-14 -translate-x-1/2" />}
-                <Icon className={`size-5 ${isActive ? 'text-lamp' : ''}`} aria-hidden="true" />
+                {isActive && (
+                  <ActiveMark className="top-2 left-1/2 h-7 w-14 -translate-x-1/2 rounded-lg" />
+                )}
+                <Icon
+                  className={`size-5 ${isActive ? 'text-lamp' : ''}`}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
                 {label}
-                {label === 'Alerts' && hasOpenAlerts && (
+                {label === 'Alerts' && openCount > 0 && (
                   <span
                     role="img"
                     className="absolute top-2.5 left-[calc(50%+0.5rem)] size-2 rounded-full bg-lamp"
-                    aria-label="Open alerts need attention"
+                    aria-label={`${openLabel} open`}
                   />
                 )}
               </>
@@ -209,5 +261,24 @@ export function AppShell() {
         ))}
       </nav>
     </div>
+  )
+}
+
+function sideLink(isActive: boolean) {
+  return `relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-[15px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+    isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+  }`
+}
+
+function Brand({ className = '' }: { className?: string }) {
+  return (
+    <Link
+      viewTransition
+      to="/dashboards"
+      className={`flex items-center gap-2.5 rounded-lg text-[16px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
+    >
+      <img src="/favicon.svg" alt="" className="size-6" />
+      Fleet Mission
+    </Link>
   )
 }
