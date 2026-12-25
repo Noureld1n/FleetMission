@@ -223,7 +223,7 @@ export function ConfirmDialog({
       }}
       className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-border bg-popover p-6 text-popover-foreground shadow-[0_24px_64px_rgb(0_0_0/55%)] backdrop:bg-black/65 motion-safe:open:animate-in motion-safe:open:duration-200 motion-safe:open:fade-in motion-safe:open:zoom-in-95"
     >
-      <h2 className="text-lg leading-tight font-semibold">{title}</h2>
+      <h2 className="text-lg leading-tight font-medium">{title}</h2>
       <p className="mt-2 text-[15px] leading-normal text-muted-foreground">{description}</p>
       {error && (
         <p role="alert" className="mt-3 text-[15px] text-destructive">

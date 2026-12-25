@@ -1,11 +1,16 @@
-/** One look for every text field and select. */
+/** One look for every text field and select. 16px on phones, or iOS zooms the page on focus. */
 export const fieldClass =
-  'h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-[15px] text-foreground transition-colors outline-none placeholder:text-muted-foreground/80 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-destructive'
+  'h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-base text-foreground sm:text-[15px] transition-colors outline-none placeholder:text-muted-foreground/80 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 aria-invalid:border-destructive'
 
 export const labelClass = 'grid gap-1.5 text-[13px] text-muted-foreground'
 
-/** The surface a list or a set of figures sits on. One per section, never nested. */
+/** The surface for charts, forms and dashboard widgets. Lists sit straight on the page. */
 export const panelClass = 'overflow-hidden rounded-2xl border border-border bg-card/60'
+
+/** Pages of text and tables stop here; maps run to the window edge. */
+export const pageClass = 'max-w-[1440px]'
+
+export const sectionHeadingClass = 'text-lg leading-tight font-medium'
 
 /** A row in such a list. */
 export const rowClass =

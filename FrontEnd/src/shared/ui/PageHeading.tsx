@@ -13,7 +13,7 @@ export function PageHeading({
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
       <div className="min-w-0">
-        <h2 className="text-[2rem] leading-[1.12] font-semibold tracking-[-0.025em] text-balance break-words">
+        <h2 className="text-[1.75rem] leading-[1.15] font-medium tracking-[-0.015em] text-balance break-words">
           {title}
         </h2>
         {description && (
