@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { Button } from '@/components/ui/button'
-import { AlertIcon } from '@/features/alerts/components/AlertIcon'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { AlertDetail } from '@/features/alerts/components/AlertDetail'
+import { AlertSummary } from '@/features/alerts/components/AlertSummary'
+import { useAlertSubject } from '@/features/alerts/hooks/useAlertSubject'
 import { useAcknowledgeAlert, useAlerts, useResolveAlert } from '@/features/alerts/hooks/useAlerts'
-import { alertAge, alertTitle, severityPaint } from '@/features/alerts/lib/alertText'
+import { alertTitle, severityRank } from '@/features/alerts/lib/alertText'
 import { useAuthStore } from '@/features/auth/store/authStore'
-import { useDistricts, useVehicleKinds } from '@/features/fleet/hooks/useFleetData'
 import { ApiError } from '@/shared/api/http'
-import { capitalize, formatDateTime } from '@/shared/lib/format'
+import { capitalize } from '@/shared/lib/format'
 import {
   AlertSeveritySchema,
   AlertStatusSchema,
@@ -15,11 +15,14 @@ import {
 } from '@/shared/types/contracts'
 import { Segmented, SelectField } from '@/shared/ui/Controls'
 import { ConfirmDialog, EmptyState, ErrorState, RowsSkeleton } from '@/shared/ui/Feedback'
-import { panelClass, textButtonClass } from '@/shared/ui/field'
+import { pageClass, rowClass, textButtonClass } from '@/shared/ui/field'
 import { PageHeading } from '@/shared/ui/PageHeading'
 import { Pager } from '@/shared/ui/Pager'
 import { useCursorPages } from '@/shared/ui/useCursorPages'
+import { useMediaQuery } from '@/shared/ui/useMediaQuery'
 import { useToast } from '@/shared/ui/useToast'
+
+const NightMap = lazy(() => import('@/features/map/components/NightMap'))
 
 type Action = { type: 'acknowledge' | 'resolve'; alert: AlertResponse }
 
@@ -45,17 +48,28 @@ export function AlertListPage() {
   const pages = useCursorPages()
   const acknowledge = useAcknowledgeAlert()
   const resolve = useResolveAlert()
-  const vehicles = useVehicleKinds()
-  const districts = useDistricts()
+  const subjectOf = useAlertSubject()
+  // Wide windows show the chosen alert beside the queue, others unfold it in place.
+  const wide = useMediaQuery('(min-width: 1280px)')
   const toast = useToast()
   const alerts = useAlerts({
-    limit: 20,
+    // Severity order only holds within one page, so the page is as long as the API allows.
+    limit: 100,
     status: status || undefined,
     severity: severity || undefined,
     cursor: pages.cursor,
   })
   const busy = acknowledge.isPending || resolve.isPending
   const items = alerts.data?.items
+  const bySeverity = items?.toSorted(
+    (left, right) => severityRank[left.severity] - severityRank[right.severity],
+  )
+  const chosenId = params.get('alert')
+  const inQueue = (wanted: string | null) => bySeverity?.find(({ id }) => id === wanted)
+  const [pinnedId, setPinnedId] = useState<string | null>(null)
+  const chosen = inQueue(chosenId) ?? (wide ? (inQueue(pinnedId) ?? bySeverity?.[0]) : undefined)
+  // New alerts can take the first row; the detail must not change under a click on Resolve.
+  if (wide && chosen && chosen.id !== pinnedId) setPinnedId(chosen.id)
 
   // Handling the last alert on a later page would leave that page empty.
   const strandedPage = pages.hasPrevious && items?.length === 0
@@ -70,6 +84,14 @@ export function AlertListPage() {
     if (nextSeverity) next.set('severity', nextSeverity)
     setParams(next, { replace: true, preventScrollReset: true })
     pages.reset()
+  }
+
+  function choose(id: string | null) {
+    // The address itself, because `params` lags behind it when two changes come close together.
+    const next = new URLSearchParams(window.location.search)
+    if (id) next.set('alert', id)
+    else next.delete('alert')
+    setParams(next, { replace: true, preventScrollReset: true })
   }
 
   function ask(next: Action) {
@@ -96,13 +118,34 @@ export function AlertListPage() {
     }
   }
 
+  const subject = chosen && subjectOf(chosen)
+  const { retiredAt, latestState } = subject?.vehicle ?? {}
+  // The map cannot mark a vehicle without a position, so it frames the district instead.
+  const unplaced =
+    subject?.vehicle && (retiredAt || latestState?.lat == null || latestState.lon == null)
+
+  const detail = chosen && (
+    <AlertDetail
+      alert={chosen}
+      onAcknowledge={
+        canAct && chosen.status === 'open'
+          ? () => ask({ type: 'acknowledge', alert: chosen })
+          : undefined
+      }
+      onResolve={
+        canAct && chosen.status !== 'resolved'
+          ? () => ask({ type: 'resolve', alert: chosen })
+          : undefined
+      }
+    />
+  )
+
   return (
-    <section>
+    <section className={pageClass}>
       <PageHeading
         title={headline(items, status, pages.hasPrevious || Boolean(alerts.data?.nextCursor))}
-        description="Newest first. New alerts join the list as they are raised."
       />
-      <div className="mt-6 flex flex-wrap items-end gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-3">
         <Segmented
           label="Status"
           value={status}
@@ -114,6 +157,7 @@ export function AlertListPage() {
         />
         <SelectField
           label="Severity"
+          hideLabel
           value={severity}
           onChange={(value) => setFilters(status, value)}
           options={[
@@ -128,95 +172,90 @@ export function AlertListPage() {
         )}
       </div>
 
-      <div className={`mt-6 ${panelClass}`}>
-        {alerts.isPending || strandedPage ? (
-          <RowsSkeleton rows={5} label="Loading alerts" />
-        ) : alerts.isError ? (
-          <ErrorState
-            title="Alerts could not load"
-            description="The alert list did not arrive."
-            onRetry={() => void alerts.refetch()}
-          />
-        ) : alerts.data.items.length === 0 ? (
-          <EmptyState
-            title={status === 'open' && !severity ? 'Nothing needs attention' : 'Nothing matches'}
-            description={
-              status === 'open' && !severity
-                ? 'New alerts appear here as they are raised.'
-                : 'Change the status or severity to see other alerts.'
-            }
-          />
-        ) : (
-          <ul>
-            {alerts.data.items.map((alert) => {
-              const vehicle = vehicles.data?.find(({ id }) => id === alert.vehicleId)
-              const district = districts.data?.find(({ id }) => id === alert.districtId)
-              return (
-                <li
-                  key={alert.id}
-                  className="flex flex-col gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-8 md:px-5"
-                >
-                  <div className="flex min-w-0 gap-3.5">
-                    <AlertIcon alert={alert} />
-                    <div className="min-w-0">
-                      <h3 className="text-[15px] leading-snug font-medium">{alertTitle(alert)}</h3>
-                      <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
-                        <span className={`font-medium capitalize ${severityPaint[alert.severity]}`}>
-                          {alert.severity}
-                        </span>
-                        <span title={`Opened ${formatDateTime(alert.openedAt)}`}>
-                          {alertAge(alert)}
-                        </span>
-                        {alert.vehicleId && (
-                          <Link
-                            viewTransition
-                            to={`/vehicles/${alert.vehicleId}`}
-                            className="underline underline-offset-4 hover:text-foreground"
+      {alerts.isPending || strandedPage ? (
+        <RowsSkeleton rows={5} label="Loading alerts" />
+      ) : alerts.isError ? (
+        <ErrorState
+          title="Alerts could not load"
+          description="The alert list did not arrive."
+          onRetry={() => void alerts.refetch()}
+        />
+      ) : !bySeverity?.length ? (
+        <EmptyState
+          title={status === 'open' && !severity ? 'Nothing needs attention' : 'Nothing matches'}
+          description={
+            status === 'open' && !severity
+              ? 'New alerts appear here as they are raised.'
+              : 'Change the status or severity to see other alerts.'
+          }
+        />
+      ) : (
+        <div className="mt-6 grid border-t border-border xl:grid-cols-[23rem_minmax(0,1fr)]">
+          <div className="xl:border-r xl:border-border xl:pr-6">
+            {AlertSeveritySchema.options
+              .toSorted((left, right) => severityRank[left] - severityRank[right])
+              .map((level) => {
+                const group = bySeverity.filter((alert) => alert.severity === level)
+                if (!group.length) return null
+                return (
+                  <section key={level} aria-label={`${capitalize(level)} alerts`}>
+                    <h3 className="flex justify-between px-3 pt-5 pb-2 text-[13px] text-muted-foreground">
+                      {capitalize(level)}
+                      <span className="tabular-nums">{group.length}</span>
+                    </h3>
+                    <ul>
+                      {group.map((alert) => {
+                        const active = alert.id === chosen?.id
+                        return (
+                          <li
+                            key={alert.id}
+                            className="border-b border-border last:border-b-0 xl:border-b-0"
                           >
-                            {vehicle?.externalRef ?? 'Open vehicle'}
-                          </Link>
-                        )}
-                        {alert.districtId && (
-                          <Link
-                            viewTransition
-                            to={`/map?district=${alert.districtId}`}
-                            className="underline underline-offset-4 hover:text-foreground"
-                          >
-                            {district ? `${district.name} on the map` : 'Open district on the map'}
-                          </Link>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                  {canAct && alert.status !== 'resolved' && (
-                    <div className="flex shrink-0 gap-2 pl-[3.125rem] sm:pl-0">
-                      {alert.status === 'open' && (
-                        <Button
-                          variant="outline"
-                          onClick={() => ask({ type: 'acknowledge', alert })}
-                        >
-                          Acknowledge
-                        </Button>
-                      )}
-                      <Button variant="outline" onClick={() => ask({ type: 'resolve', alert })}>
-                        Resolve
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </div>
-      <Pager pages={pages} nextCursor={alerts.data?.nextCursor ?? null} busy={alerts.isFetching} />
+                            <button
+                              type="button"
+                              aria-expanded={wide ? undefined : active}
+                              aria-current={wide && active ? 'true' : undefined}
+                              onClick={() => choose(active && !wide ? null : alert.id)}
+                              className={`flex w-full gap-3 rounded-lg px-3 py-3 text-left ${rowClass} ${active ? 'bg-white/6' : ''}`}
+                            >
+                              <AlertSummary alert={alert} subject={subjectOf(alert).name} />
+                            </button>
+                            {active && !wide && <div className="px-3 pt-3 pb-6">{detail}</div>}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </section>
+                )
+              })}
+            <Pager pages={pages} nextCursor={alerts.data.nextCursor} busy={alerts.isFetching} />
+          </div>
+          {wide && chosen && (
+            <aside
+              aria-label="Chosen alert"
+              className="sticky top-0 flex h-[calc(100svh-9.5rem)] max-h-[50rem] min-h-[34rem] flex-col gap-6 self-start pt-6 pb-8 pl-8"
+            >
+              {detail}
+              <div className="min-h-0 grow overflow-hidden rounded-2xl border border-border">
+                <Suspense fallback={<div className="h-full bg-card" aria-label="Loading map" />}>
+                  <NightMap
+                    label="Where the alert is"
+                    selectedId={chosen.vehicleId}
+                    districtId={chosen.vehicleId && !unplaced ? undefined : subject?.district?.id}
+                  />
+                </Suspense>
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
 
       <ConfirmDialog
         open={action !== null}
         title={action?.type === 'acknowledge' ? 'Acknowledge this alert?' : 'Resolve this alert?'}
         description={
           action
-            ? `${alertTitle(action.alert).replace(/\.$/, '')}. ${
+            ? `${subjectOf(action.alert).name}: ${alertTitle(action.alert).replace(/\.$/, '')}. ${
                 action.type === 'acknowledge'
                   ? 'It stays on the list, marked as seen, until someone resolves it.'
                   : 'This records that the problem has been handled.'
